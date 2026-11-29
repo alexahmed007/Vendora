@@ -1,7 +1,10 @@
 import { config } from '../config.js';
 import { findByHashes, findByMessage, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, } from '../core/catalog.js';
 import { definePlugin } from '../core/plugin.js';
+import { getTarget } from '../core/targets.js';
+import { flushHints, noteHint } from '../core/groupHints.js';
 import { addVendor, getVendor, listVendors, removeVendor } from '../core/vendors.js';
+import { addGroupsByName } from '../ui/groupPicker.js';
 import { AlbumGrouper } from '../lib/albumGrouper.js';
 import { albumExpected, mediaOf } from '../lib/mediaInfo.js';
 import { parsePrices, pickPrimary } from '../lib/priceParser.js';
@@ -98,8 +101,12 @@ export default definePlugin({
         if (!m.isGroup || m.fromMe || m.isStatus)
             return;
         const vendor = await getVendor(m.ctx, m.chatId);
-        if (!vendor?.enabled)
+        if (!vendor?.enabled) {
+            // Not a source (yet): remember that this group posts priced photos, so the picker can suggest it.
+            if (!vendor && mediaOf(m.content) && parsePrices(m.text).length > 0)
+                noteHint(m.ctx, m.chatId);
             return;
+        }
         const media = mediaOf(m.content);
         const expected = albumExpected(m.content);
         if (!media && !m.text && !expected)
@@ -114,22 +121,28 @@ export default definePlugin({
         // Don't lose half-collected items when a session stops.
         for (const g of grouperFor(ctx).flushAll())
             void processGroup(ctx, g).catch(() => undefined);
+        void flushHints(ctx).catch(() => undefined);
     },
     schedules: [
         { name: 'sweep', everyMs: 5_000, run: async (ctx) => void (await sweep(ctx)) },
+        { name: 'hints', everyMs: 2 * 60_000, runWhenOffline: true, run: async (ctx) => void (await flushHints(ctx)) },
         { name: 'prune', everyMs: 6 * 60 * 60_000, runWhenOffline: true, run: async (ctx) => void (await pruneCatalog(ctx, config.catalogMaxAgeMs, config.catalogMaxItems)) },
     ],
     commands: [
         {
             name: 'source',
-            description: 'Vendor groups: .source add | remove | list',
+            description: 'Vendor groups: .source add [name] | remove | list',
             cooldownMs: 1_500,
+            interactive: true,
             run: async (c) => {
                 const [sub = 'list', ...rest] = c.args;
                 switch (sub.toLowerCase()) {
                     case 'add': {
+                        // Vendors usually lock their groups, so you can't type in them: from anywhere else, pick from your group list.
                         if (!c.isGroup)
-                            return void (await c.replyPrivate('Type *.source add* inside the vendor’s group.'));
+                            return void (await addGroupsByName(c, 'source', rest.join(' ').trim()));
+                        if (await getTarget(c.ctx, c.chatId))
+                            return void (await c.replyPrivate('That group is one of your posting groups, so it can’t also be a vendor source.'));
                         let name = rest.join(' ').trim();
                         if (!name) {
                             try {
@@ -145,7 +158,7 @@ export default definePlugin({
                     case 'rm':
                     case 'delete': {
                         if (!c.isGroup)
-                            return void (await c.replyPrivate('Type *.source remove* inside the vendor’s group, or remove it from .menu → Vendor groups.'));
+                            return void (await c.replyPrivate('Remove a vendor from .menu → Vendor groups.'));
                         const had = await removeVendor(c.ctx, c.chatId);
                         await c.replyPrivate(had ? '🗑️ This group is no longer a vendor source.' : 'This group wasn’t a vendor source.');
                         return;
@@ -154,7 +167,7 @@ export default definePlugin({
                         const all = await listVendors(c.ctx);
                         await c.replyPrivate(all.length
                             ? `*Vendor groups*\n${all.map((v) => `• ${v.name}${v.enabled ? '' : ' (off)'}${v.markupPercent !== null ? ` · markup ${v.markupPercent}%` : ''}`).join('\n')}`
-                            : 'No vendor groups yet. Open a vendor’s group and type *.source add*.');
+                            : 'No vendor groups yet. Type *.source add* (or .menu → Vendor groups → Add vendor groups) and pick them from your list.');
                     }
                 }
             },

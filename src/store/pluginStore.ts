@@ -55,6 +55,18 @@ export function getAdapter(): Promise<Adapter> {
   return _adapter;
 }
 
+/**
+ * A database URL was configured but could not be used. Falling back to local files would quietly run
+ * on storage that disappears on redeploy (and start from an empty registry), so stop instead and let
+ * the host restart us. Set ALLOW_FILE_FALLBACK=true to get the old behaviour (development only).
+ */
+function dbFailure(name: string, err: any): void {
+  console.error(`[pluginStore] ${name} adapter initialization failed:`, err?.message ?? err);
+  if (process.env.ALLOW_FILE_FALLBACK !== 'true') {
+    throw new Error(`${name} is configured but unreachable (${err?.message ?? err}). Refusing to fall back to local files; fix the connection or set ALLOW_FILE_FALLBACK=true.`);
+  }
+}
+
 async function _initAdapter(): Promise<Adapter> {
   // ── MongoDB ────────────────────────────────────────────────────────────────
   if (MONGO_URL) {
@@ -113,7 +125,7 @@ async function _initAdapter(): Promise<Adapter> {
         }
       };
     } catch (e: any) {
-      console.error('[pluginStore] MongoDB adapter initialization failed:', e.message);
+      dbFailure('MongoDB', e);
     }
   }
 
@@ -183,7 +195,7 @@ async function _initAdapter(): Promise<Adapter> {
         }
       };
     } catch (e: any) {
-      console.error('[pluginStore] PostgreSQL adapter initialization failed:', e.message);
+      dbFailure('PostgreSQL', e);
     }
   }
 
@@ -250,7 +262,7 @@ async function _initAdapter(): Promise<Adapter> {
         }
       };
     } catch (e: any) {
-      console.error('[pluginStore] MySQL adapter initialization failed:', e.message);
+      dbFailure('MySQL', e);
     }
   }
 
@@ -303,7 +315,7 @@ async function _initAdapter(): Promise<Adapter> {
         }
       };
     } catch (e: any) {
-      console.error('[pluginStore] SQLite adapter failed, falling back:', e.message);
+      dbFailure('SQLite', e);
     }
   }
 

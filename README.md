@@ -1,7 +1,15 @@
-# reseller-bot (stages 1-5: multi-tenant core, dashboard, vendor ingestion, posting, AI customer care)
+# reseller-bot (multi-tenant core, dashboard, vendor ingestion, posting, AI customer care, deploy kit)
 
 One process, one WhatsApp session per customer ("tenant"). Built on the old bot's store/plugin ideas,
 without the economy/games and without single-tenant globals.
+
+## Deploy (Koyeb + MongoDB Atlas)
+- `docs/DEPLOY.md`: step-by-step (database, Koyeb service, env vars, first start, updates, memory).
+- `docs/PILOT.md`: the checklist for the first real customer: what to test, safe settings, what to send back.
+- `npm run doctor`: pre-flight check (admin number, time zone, database write/read test, AI key, memory estimate). Run it before every deploy.
+- A configured-but-unreachable database stops the bot (exit 1 with a `[fatal]` line) instead of falling back to local files.
+  Production databases are MongoDB (`MONGO_URL`) or PostgreSQL (`POSTGRES_URL`); SQLite/MySQL are optional extras that the Docker image leaves out.
+- `GET /health` shows version, storage, uptime, memory and session states (no phone numbers). After each deploy you also get a `🟢 Bot online` message in your own chat.
 
 ## Run
     cp .env.example .env              # set ONE database URL (or leave blank for JSON files) and ADMIN_NUMBER (your own number, country code first)
@@ -14,8 +22,8 @@ Link it (WhatsApp > Linked devices > Link with phone number). From then on, in y
     .admin add acme 2348012345678 "Acme Fashion" 30   # id, number, label, trial days -> the pairing code arrives in this chat
     .admin list | status | pause <id> | resume <id> | extend <id> <days> | restart <id>   # text versions
     .menu                        # each reseller's dashboard: Items, Posting, AI customer care, Vendor groups, Settings
-    .source add | remove | list  # type in a vendor's group to make it a source
-    .target add | remove | list  # type in one of YOUR customer groups to post approved items there
+    .source add [name] | list    # add a vendor group: pick it from your own group list (most vendor groups are locked, so you can't type in them)
+    .target add [name] | list    # add one of YOUR customer groups to post approved items to (same picker)
     .post stop | start | status | retry    # kill switch and queue status
     .ai on | off | always | status | pause | resume | test <question>   # AI customer care
     .ping  .help
@@ -24,7 +32,9 @@ Extending a plan: an expired plan restarts from the moment you extend (the lapse
 an active plan adds the days on top of its current end date.
 
 ## How vendor posts become items (stage 3)
-1. In a wholesale vendor's group, type `.source add`. (Typed anywhere, `.source list` shows your sources.)
+1. `.menu` -> Vendor groups -> ➕ Add vendor groups, and pick the vendor's group from your own list of groups (🔒 = only admins can post, which is how most
+   vendors run theirs; those are listed first, and groups seen posting priced photos are ranked higher). Nothing is typed in the vendor's group.
+   Shortcut: `.source add kitchen` from your own chat (one match is added straight away, several open the filtered list). `.source add` inside an unlocked group still works.
 2. New posts there are collected per vendor: photos/videos + caption (also a caption sent after the photos) become one item.
    Products posted back to back (even forwarded 1s apart, each with its own caption) are split; an album header closes a group early. Waits ALBUM_QUIET_MS (20s) for stragglers.
 3. The price is read from the caption: ₦ # N NGN $ k, "price"/"each", dot style "8.000", plain "8,000", or just a number at the end of an "item name 8000" line. Sizes, quantities, years, % and phone numbers are not prices.
@@ -35,7 +45,7 @@ an active plan adds the days on top of its current end date.
 Photos are never stored: only descriptors, to download when you approve. Items older than 30 days are pruned.
 
 ## Posting (stage 4)
-Approve an item (`.menu` -> Items) and it is queued for every group set with `.target add`, and for your status if Posting -> Status is on.
+Approve an item (`.menu` -> Items) and it is queued for every group set under Posting -> Groups to post to (or `.target add`), and for your status if Posting -> Status is on.
 - One post at a time per account, a random 45-120s gap after each, a daily limit (default 40; new accounts start at 10/day and grow by 10/day),
   quiet hours (default 23:00-06:00, Africa/Lagos), and a kill switch (`.post stop`, or Posting -> Pause).
 - Photos are downloaded from WhatsApp only at posting time, one at a time across all accounts (flat memory), up to 6 per item, caption on the first.
@@ -102,7 +112,7 @@ Turn it on with `.ai on` or `.menu` -> AI customer care. It is OFF by default an
 
 ## Tests
     npm test    # build + 10 store/auth checks, 17 router/host/menu checks, 16 parsing/ingestion/dashboard/admin checks
-                # 17 posting checks, 14 plan-extension/AI-care checks. (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
+                # 17 posting checks, 15 plan-extension/AI-care checks, 7 group-picker checks, 5 deployment checks. (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)
 Real vendor message shapes (album headers, file hashes), real AI answers (model names and quality), how real customers' status/group replies arrive, downloading and re-sending real photos, status posts actually appearing,

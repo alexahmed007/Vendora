@@ -277,8 +277,11 @@ export class SessionManager extends EventEmitter {
       case DisconnectReason.connectionReplaced:
         // Another process is using these credentials (e.g. a duplicate deploy). Reconnecting
         // would start a tug-of-war that can get the number flagged, so stop and say so loudly.
+        // Another process owns the session now (a rolling deploy starts the new instance before the old one stops).
+        // Stop here, but leave the stored status alone: that other process is running it, and marking the customer
+        // "paused" would stop them from starting again after the next restart.
         ctx.log.error('connection replaced: another process is using this session');
-        await this.haltRuntime(rt, 'paused', 'session replaced by another process');
+        await this.haltRuntime(rt, ctx.tenant.status, 'session taken over by another running instance', false);
         return;
       case DisconnectReason.restartRequired:
         this.schedule(rt, 0); // normal right after pairing
@@ -343,11 +346,11 @@ export class SessionManager extends EventEmitter {
     this.emit('released', rt.ctx);
   }
 
-  private async haltRuntime(rt: Runtime, status: TenantStatus, why: string): Promise<void> {
+  private async haltRuntime(rt: Runtime, status: TenantStatus, why: string, persist = true): Promise<void> {
     const { ctx } = rt;
     this.release(rt);
     ctx.tenant.status = status;
-    await patchTenant(ctx.id, { status }).catch(() => undefined);
+    if (persist) await patchTenant(ctx.id, { status }).catch(() => undefined);
     ctx.log.warn(`halted: ${why}`);
     this.emit('halted', ctx, why);
   }

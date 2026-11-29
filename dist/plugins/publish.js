@@ -7,6 +7,7 @@ import { makeSender } from '../core/sender.js';
 import { updateSettings } from '../core/settings.js';
 import { addTarget, listTargets, removeTarget } from '../core/targets.js';
 import { getVendor } from '../core/vendors.js';
+import { addGroupsByName } from '../ui/groupPicker.js';
 import { listProducts } from '../core/catalog.js';
 /**
  * Posts approved items to the reseller's customer groups (and optionally their status), slowly and
@@ -57,14 +58,15 @@ export default definePlugin({
     commands: [
         {
             name: 'target',
-            description: 'Where to post: .target add | remove | list (type in your customer group)',
+            description: 'Where to post: .target add [name] | remove | list',
             cooldownMs: 1_500,
+            interactive: true,
             run: async (c) => {
                 const [sub = 'list', ...rest] = c.args;
                 switch (sub.toLowerCase()) {
                     case 'add': {
                         if (!c.isGroup)
-                            return void (await c.replyPrivate('Type *.target add* inside the customer group you want to post to.'));
+                            return void (await addGroupsByName(c, 'target', rest.join(' ').trim()));
                         if (await getVendor(c.ctx, c.chatId))
                             return void (await c.replyPrivate('That group is one of your vendor sources, so I won’t post into it. Use a group of your own customers.'));
                         let name = rest.join(' ').trim();
@@ -82,14 +84,14 @@ export default definePlugin({
                     case 'remove':
                     case 'rm': {
                         if (!c.isGroup)
-                            return void (await c.replyPrivate('Type *.target remove* inside the group, or remove it from .menu → Posting.'));
+                            return void (await c.replyPrivate('Remove a group from .menu → Posting → Groups to post to.'));
                         const had = await removeTarget(c.ctx, c.chatId);
                         await c.replyPrivate(had ? '🗑️ I won’t post to this group any more.' : 'This group wasn’t a posting target.');
                         return;
                     }
                     default: {
                         const all = await listTargets(c.ctx);
-                        await c.replyPrivate(all.length ? `*Posting to*\n${all.map((t) => `• ${t.name}${t.enabled ? '' : ' (off)'}`).join('\n')}` : 'No target groups yet. Open one of your customer groups and type *.target add*.');
+                        await c.replyPrivate(all.length ? `*Posting to*\n${all.map((t) => `• ${t.name}${t.enabled ? '' : ' (off)'}`).join('\n')}` : 'No target groups yet. Type *.target add* (or .menu → Posting → Groups to post to) and pick your customer groups from your list.');
                     }
                 }
             },

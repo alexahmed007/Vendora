@@ -1,6 +1,6 @@
 {
   "name": "reseller-bot",
-  "version": "0.5.1",
+  "version": "0.2.0",
   "description": "Multi-tenant WhatsApp bot for wholesale resellers",
   "type": "module",
   "main": "dist/index.js",
@@ -9,20 +9,21 @@
     "typecheck": "tsc --noEmit",
     "start": "node --max-old-space-size=350 dist/index.js",
     "cli": "node dist/cli.js",
-    "test": "npm run build && node scripts/smoke.mjs && node scripts/smoke2.mjs && node scripts/smoke3.mjs && node scripts/smoke4.mjs && node scripts/smoke5.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "test": "npm run build && node scripts/smoke.mjs && node scripts/smoke2.mjs && node scripts/smoke3.mjs && node scripts/smoke4.mjs && node scripts/smoke5.mjs && node scripts/smoke6.mjs && node scripts/smoke7.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "doctor": "node dist/doctor.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "dotenv": "^16.4.5",
+    "mongoose": "^9.0.2",
+    "pg": "^8.16.3",
     "pino": "^9.0.0"
   },
   "optionalDependencies": {
     "better-sqlite3": "^12.5.0",
-    "mongoose": "^9.0.2",
-    "mysql2": "^3.16.0",
-    "pg": "^8.16.3"
+    "mysql2": "^3.16.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

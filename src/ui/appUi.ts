@@ -66,6 +66,8 @@ const EXIT = '__exit';
 const MAX_STEPS = 60;
 
 export interface RunOptions {
+  /** Params for the first screen (e.g. a pre-filled search). */
+  startParams?: unknown;
   /** Inject a different prompt (tests). */
   prompt?: (sock: any, app: AppCtx, view: ScreenView, options: MenuOption[]) => Promise<MenuResult>;
 }
@@ -95,7 +97,7 @@ export async function runApp(app: AppCtx, screens: ScreenMap, start: string, opt
 
 async function runLoop(app: AppCtx, screens: ScreenMap, start: string, opts: RunOptions, isCurrent: () => boolean): Promise<void> {
   const prompt = opts.prompt ?? defaultPrompt;
-  const stack: Array<{ name: string; params: unknown }> = [{ name: start, params: undefined }];
+  const stack: Array<{ name: string; params: unknown }> = [{ name: start, params: opts.startParams }];
 
   for (let step = 0; step < MAX_STEPS && stack.length > 0; step++) {
     if (!isCurrent()) return;

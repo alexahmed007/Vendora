@@ -240,7 +240,7 @@ await assert.rejects; // (silence lint)
 
 // ═══ D. commands, the audience, and the Posting dashboard ════════════════════
 const RES = '2348022222222', VEND = '2349011111111';
-const rsock = fakeSock(`${RES}:3@s.whatsapp.net`, { groupMetadata: async (jid) => (jid === 'CUST@g.us' ? { subject: 'Lagos Buyers', participants: [{ id: '2347011111111@s.whatsapp.net' }, { id: '999@lid', phoneNumber: '2347022222222@s.whatsapp.net' }, { id: `${RES}@s.whatsapp.net` }] } : null) });
+const rsock = fakeSock(`${RES}:3@s.whatsapp.net`, { groupFetchAllParticipating: async () => ({ 'CUST@g.us': { id: 'CUST@g.us', subject: 'Lagos Buyers', announce: false, participants: [] }, 'VEND@g.us': { id: 'VEND@g.us', subject: 'Shoe Plug', announce: true, participants: [] } }), groupMetadata: async (jid) => (jid === 'CUST@g.us' ? { subject: 'Lagos Buyers', participants: [{ id: '2347011111111@s.whatsapp.net' }, { id: '999@lid', phoneNumber: '2347022222222@s.whatsapp.net' }, { id: `${RES}@s.whatsapp.net` }] } : null) });
 const resCtx = online(rec('acme', RES, 0), rsock);
 const host = new PluginHost({ sessions: { start: async () => ({}), stop: async () => {}, halt: async () => {}, get: () => undefined, list: () => [] } });
 [corePlugin, menuPlugin, { ...publishPlugin, schedules: [] }].forEach((p) => host.register(p));   // no background ticks in tests
@@ -251,8 +251,8 @@ await addVendor(resCtx, VENDG, 'Shoe Plug');
 
 say('.target add', VENDG); await must(() => rsock.sent.length >= 1);
 assert.match(lastText(rsock), /vendor sources/); assert.equal(rsock.sent[0].jid, own); assert.equal((await listTargets(resCtx)).length, 0);
-await sleep(1600); say('.target add', own); await must(() => /inside the customer group/.test(lastText(rsock)));
-await sleep(1600); say('.target add', CUSTG); await must(() => /Lagos Buyers/.test(lastText(rsock)));                  // name taken from the group subject
+await sleep(1600); say('.target add', own); await must(() => /Add groups to post to/.test(lastText(rsock))); say('0'); await sleep(60);   // outside a group it opens your group list
+await sleep(1600); say('.target add', CUSTG); await must(() => /I’ll post approved items to \*Lagos Buyers\*/.test(lastText(rsock)));                  // name taken from the group subject
 assert.deepEqual((await listTargets(resCtx)).map((t) => t.name), ['Lagos Buyers']); assert.ok(rsock.sent.every((x) => x.jid === own));
 await sleep(1100); say('.post stop'); await must(() => /Posting is paused/.test(lastText(rsock))); assert.equal((await getSettings(resCtx)).postingEnabled, false);
 await sleep(1100); say('.post start'); await must(() => /Posting is on/.test(lastText(rsock)));

@@ -69,12 +69,15 @@ export const publishScreens: ScreenMap = {
       return {
         title: 'Groups to post to',
         text: all.length
-          ? 'Approved items are posted to the groups that are ON.\nTo add another: open the group and type *.target add*.'
-          : 'No groups yet.\nOpen one of your customer groups and type *.target add*.',
-        options: all.map((t) => ({ label: `📣 ${cut(t.name, 30)}${t.enabled ? '' : ' (off)'}`, value: `t:${t.chatId}` })),
+          ? 'Approved items are posted to the groups that are ON. Add more from your own group list.'
+          : 'No groups yet. Choose ➕ Add groups and pick your customer groups from your list.',
+        options: [
+          ...all.map((t) => ({ label: `📣 ${cut(t.name, 30)}${t.enabled ? '' : ' (off)'}`, value: `t:${t.chatId}` })),
+          { label: '➕ Add groups', value: 'add', description: 'Pick them from your groups' },
+        ],
       };
     },
-    select: (value) => (value.startsWith('t:') ? go('target', { chatId: value.slice(2) }) : stay()),
+    select: (value) => (value === 'add' ? go('pickgroups', { mode: 'target', page: 0, q: '' }) : value.startsWith('t:') ? go('target', { chatId: value.slice(2) }) : stay()),
   },
 
   target: {

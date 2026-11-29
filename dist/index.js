@@ -6,6 +6,15 @@ import { rssMb, startMemoryGuard } from './core/memoryGuard.js';
 import { PluginHost } from './core/pluginHost.js';
 import { SessionManager } from './core/sessionManager.js';
 import { registerPromptListener } from './ui/menuSession.js';
+import { getAdapter } from './store/pluginStore.js';
+import { BUILD, VERSION } from './version.js';
+// Storage first. If a database is configured but unreachable, stop here (the host restarts us and shows the crash)
+// instead of limping along on local files that disappear on redeploy.
+const storage = await getAdapter().then((a) => a.name).catch((err) => {
+    console.error(`[fatal] storage unavailable: ${err.message}`);
+    return process.exit(1);
+});
+console.log(`[boot] reseller-bot v${VERSION}${BUILD ? ` (${BUILD})` : ''} · node ${process.version} · storage: ${storage}`);
 const sessions = new SessionManager();
 const host = new PluginHost({ sessions });
 host.bind(sessions);
@@ -17,6 +26,18 @@ sessions.on('pairingCode', async (ctx, code) => {
     console.log(`[pairing] ${ctx.id}: ${code}`);
     await notifyAdmin(sessions, line);
 });
+// Tell the admin the bot is up (handy after every deploy): once per process, a little after your own session connects,
+// so the summary also shows how many customers came back.
+let announced = false;
+sessions.on('online', (ctx) => {
+    if (announced || ctx.tenant.number !== config.adminNumber)
+        return;
+    announced = true;
+    setTimeout(() => {
+        const states = sessions.list().map((c) => `${c.id}: ${c.state}`).join(' · ');
+        void notifyAdmin(sessions, `🟢 Bot online · v${VERSION}${BUILD ? ` (${BUILD})` : ''} · storage ${storage} · memory ${rssMb()}MB\nSessions ${sessions.list().length}/${config.maxSessions}: ${states}`);
+    }, 45_000).unref();
+});
 sessions.on('halted', async (ctx, why) => {
     console.warn(`[halted] ${ctx.id}: ${why}`);
     await notifyAdmin(sessions, `⚠️ *${ctx.id}* stopped: ${why}.`);
@@ -25,7 +46,7 @@ sessions.on('halted', async (ctx, why) => {
 const server = http.createServer((req, res) => {
     if (req.url === '/health') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, rssMb: rssMb(), sessions: sessions.list().map((c) => ({ id: c.id, state: c.state })) }));
+        res.end(JSON.stringify({ ok: true, version: VERSION, build: BUILD || undefined, storage, uptimeSec: Math.round(process.uptime()), rssMb: rssMb(), sessions: sessions.list().map((c) => ({ id: c.id, state: c.state })) }));
         return;
     }
     res.writeHead(404).end();

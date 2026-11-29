@@ -42,7 +42,7 @@ export async function runApp(app, screens, start, opts = {}) {
 }
 async function runLoop(app, screens, start, opts, isCurrent) {
     const prompt = opts.prompt ?? defaultPrompt;
-    const stack = [{ name: start, params: undefined }];
+    const stack = [{ name: start, params: opts.startParams }];
     for (let step = 0; step < MAX_STEPS && stack.length > 0; step++) {
         if (!isCurrent())
             return;

@@ -8,6 +8,7 @@ import { getVendor, listVendors, removeVendor, saveVendor } from '../core/vendor
 import { formatMoney } from '../lib/pricingEngine.js';
 import { appCtxFrom, askNumber, askText, askValue, back, go, replace, runApp, stay } from '../ui/appUi.js';
 import { aiScreens } from '../ui/aiScreens.js';
+import { groupScreens } from '../ui/groupPicker.js';
 import { listLeads } from '../core/leads.js';
 import { publishScreens } from '../ui/publishScreens.js';
 /** The reseller's dashboard: items from vendors, vendor groups, and settings. Numbered, in their own chat. */
@@ -16,6 +17,7 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const screens = {
     ...publishScreens,
     ...aiScreens,
+    ...groupScreens,
     // ── home ──────────────────────────────────────────────────────────────────
     home: {
         async view({ ctx }) {
@@ -147,11 +149,16 @@ const screens = {
             const all = await listVendors(ctx);
             return {
                 title: 'Vendor groups',
-                text: all.length ? 'Pick one to change its markup or remove it.\nTo add another: open the vendor’s group and type *.source add*.' : 'No vendor groups yet.\nOpen a wholesale vendor’s group and type *.source add*.',
-                options: all.map((v) => ({ label: `🏪 ${cut(v.name, 30)}${v.enabled ? '' : ' (off)'}`, value: `v:${v.chatId}`, description: v.markupPercent !== null ? `markup ${v.markupPercent}%` : 'default markup' })),
+                text: all.length
+                    ? 'Pick one to change its markup or remove it, or add more from your own group list.\nMost vendor groups are locked (only admins can post), so there is nothing to type in them.'
+                    : 'No vendor groups yet.\nChoose ➕ Add vendor groups and pick them from your list of groups. Most vendor groups are locked, so there is nothing to type in them.',
+                options: [
+                    ...all.map((v) => ({ label: `🏪 ${cut(v.name, 30)}${v.enabled ? '' : ' (off)'}`, value: `v:${v.chatId}`, description: v.markupPercent !== null ? `markup ${v.markupPercent}%` : 'default markup' })),
+                    { label: '➕ Add vendor groups', value: 'add', description: 'Pick them from your groups' },
+                ],
             };
         },
-        select: (value) => (value.startsWith('v:') ? go('vendor', { chatId: value.slice(2) }) : stay()),
+        select: (value) => (value === 'add' ? go('pickgroups', { mode: 'source', page: 0, q: '' }) : value.startsWith('v:') ? go('vendor', { chatId: value.slice(2) }) : stay()),
     },
     vendor: {
         async view({ ctx }, params) {
