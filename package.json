@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "start": "node --max-old-space-size=350 dist/index.js",
+    "start": "node --max-old-space-size=510 dist/index.js",
     "cli": "node dist/cli.js",
     "test": "npm run build && node scripts/smoke.mjs && node scripts/smoke2.mjs && node scripts/smoke3.mjs && node scripts/smoke4.mjs && node scripts/smoke5.mjs && node scripts/smoke6.mjs && node scripts/smoke7.mjs",
     "smoke": "node scripts/smoke.mjs",
