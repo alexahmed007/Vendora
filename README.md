@@ -42,7 +42,8 @@ an active plan adds the days on top of its current end date.
 4. A re-posted photo (same WhatsApp file hash) updates the existing item instead of duplicating it; a quoted "sold out" marks it sold out.
 5. `.menu` -> Items shows "vendor price -> your price" and exactly what customers will see: vendor phone numbers, links, handles and
    promo lines removed, every price replaced by yours, your contact line added. Rendered from your CURRENT settings.
-Photos are never stored: only descriptors, to download when you approve. Items older than 30 days are pruned.
+6. Optional: `.menu` -> Vendor groups -> choose a vendor -> **Trust this vendor (auto-approve)**. Only products with a high-confidence parsed price are auto-approved and queued; missing or uncertain prices stay in Items for your review. Turn it off from the same vendor screen.
+Photos are never stored: only descriptors, downloaded at posting time. Items older than 30 days are pruned.
 
 ## Posting (stage 4)
 Approve an item (`.menu` -> Items) and it is queued for every group set under Posting -> Groups to post to (or `.target add`), and for your status if Posting -> Status is on.
@@ -53,7 +54,7 @@ Approve an item (`.menu` -> Items) and it is queued for every group set under Po
 - A crash mid-send never causes a silent double post: the job is marked failed for you to check, then Retry.
 - Items that sell out (or whose group was removed) after approval are skipped. Every sent message id is remembered so customer replies can be tied to the product (stage 5).
 - Status audience = people who messaged you, contacts WhatsApp announces, and members of your posting groups (WhatsApp gives linked devices no address book). Treat status posting as experimental: try one item and confirm it shows.
-- Items with no confident price are skipped by "Approve all"; approve those one by one.
+- Items with no confident price are skipped by "Approve all"; approve those one by one. Trusted-vendor auto-approval is stricter: it requires a high-confidence parsed price.
 
 ## AI customer care (stage 5)
 Turn it on with `.ai on` or `.menu` -> AI customer care. It is OFF by default and needs an AI key on the server (see .env.example).
