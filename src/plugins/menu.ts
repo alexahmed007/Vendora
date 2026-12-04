@@ -167,11 +167,13 @@ const screens: ScreenMap = {
         text: [
           `Status: ${v.enabled ? '✅ importing' : '⏸️ off'}`,
           `Markup: ${v.markupPercent !== null ? `${v.markupPercent}% (just for this vendor)` : `${s.markupPercent}% (your default)`}`,
+          `Trusted auto-approval: ${v.autoApprove ? '✅ on (clear prices only)' : '⏸️ off'}`,
           `Watermark text removed: ${v.stripPhrases.length ? v.stripPhrases.map((x) => `“${cut(x, 24)}”`).join(', ') : 'none'}`,
         ].join('\n'),
         options: [
           { label: '✏️ Markup for this vendor', value: 'markup', description: 'Send a number, or "default"' },
           { label: v.enabled ? '⏸️ Stop importing' : '▶️ Start importing', value: 'toggle' },
+          { label: v.autoApprove ? '⏸️ Turn off auto-approval' : '🤝 Trust this vendor (auto-approve)', value: 'autoapprove', description: 'Only high-confidence priced items; existing posting limits still apply' },
           { label: '🧼 Remove watermark text', value: 'strip', description: 'A slogan or name vendors add' },
           ...(v.stripPhrases.length ? [{ label: '🧽 Clear watermark list', value: 'clearstrip' }] : []),
           { label: '🗑️ Remove this vendor', value: 'remove' },
@@ -199,6 +201,11 @@ const screens: ScreenMap = {
         case 'toggle':
           await saveVendor(app.ctx, { ...v, enabled: !v.enabled });
           return stay(v.enabled ? '⏸️ Stopped importing from this group.' : '▶️ Importing again.');
+        case 'autoapprove':
+          await saveVendor(app.ctx, { ...v, autoApprove: !v.autoApprove });
+          return stay(v.autoApprove
+            ? '⏸️ Auto-approval disabled. New products will wait for your review.'
+            : '✅ Trusted vendor enabled. Only products with a high-confidence price will be auto-approved and queued. Items with missing or uncertain prices will still need your review.');
         case 'strip': {
           const phrase = await askText(app, 'Send the exact text to remove from this vendor’s captions (e.g. their slogan):', 80);
           if (!phrase) return stay('Cancelled.');
