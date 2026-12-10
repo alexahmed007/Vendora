@@ -38,6 +38,7 @@ export const aiScreens = {
                     { label: `🙋 Leads (${leads.length})`, value: 'leads', description: 'Customers who need you' },
                     { label: '📜 Recent replies', value: 'log', description: 'What it said, so you can check' },
                     { label: '🧪 Test it', value: 'test', description: 'Ask it a question as a customer would' },
+                    { label: `🛒 Take orders: ${s.aiTakeOrders ? 'ON' : 'OFF'}`, value: 'orders', description: 'Asks quantity, name and address in private chats' },
                 ],
             };
         },
@@ -51,6 +52,9 @@ export const aiScreens = {
                 case 'status':
                     await updateSettings(app.ctx, { aiReplyToStatus: !s.aiReplyToStatus });
                     return stay(s.aiReplyToStatus ? '📱 It won’t reply to status replies.' : '📱 It will answer customers who reply to your status.');
+                case 'orders':
+                    await updateSettings(app.ctx, { aiTakeOrders: !s.aiTakeOrders });
+                    return stay(s.aiTakeOrders ? '🛒 It will hand orders to you instead of taking them.' : '🛒 It will take orders in private chats (quantity, name, address) and tell you.');
                 case 'timing': return go('aitiming');
                 case 'leads': return go('leads');
                 case 'log': return go('ailog');

@@ -2,6 +2,7 @@ export const DEFAULT_SETTINGS = {
     brandName: '',
     contactLine: '',
     markupPercent: 0,
+    priceTiers: [],
     roundingStep: 100,
     currencySymbol: '₦',
     postingEnabled: true,
@@ -21,6 +22,14 @@ export const DEFAULT_SETTINGS = {
     hoursEnd: 21,
     shopInfo: '',
     aiInstructions: '',
+    aiTakeOrders: true,
+    deliveryFee: 0,
+    paymentInfo: '',
+    orderUpdates: true,
+    summaryEnabled: true,
+    summaryHour: 20,
+    broadcastEnabled: false,
+    broadcastDailyCap: 50,
 };
 export async function getSettings(ctx) {
     const saved = await ctx.store('settings').get('main');

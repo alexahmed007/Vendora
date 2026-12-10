@@ -1,8 +1,15 @@
 import { cleanCaption } from '../lib/captionCleaner.js';
 import { pickPrimary, parsePrices } from '../lib/priceParser.js';
 import { DEFAULT_RULES, resalePrice, symbolFor } from '../lib/pricingEngine.js';
+/** A vendor's own markup beats the price bands; the bands beat the flat default. */
 export function rulesFor(settings, vendor) {
-    return { ...DEFAULT_RULES, markupPercent: vendor?.markupPercent ?? settings.markupPercent, roundingStep: settings.roundingStep };
+    const vendorOverride = vendor?.markupPercent ?? null;
+    return {
+        ...DEFAULT_RULES,
+        markupPercent: vendorOverride ?? settings.markupPercent,
+        tiers: vendorOverride === null ? settings.priceTiers : [],
+        roundingStep: settings.roundingStep,
+    };
 }
 /**
  * Preview / final text for a product under the reseller's CURRENT settings, so changing markup or
@@ -16,7 +23,7 @@ export function renderProduct(p, settings, vendor) {
             return p.manualPrice;
         // The rounding step is in the reseller's own currency; leave foreign-currency prices unrounded.
         const foreign = symbolFor(m.currency, settings.currencySymbol) !== settings.currencySymbol;
-        return resalePrice(cost, foreign ? { ...rules, roundingStep: 0 } : rules);
+        return resalePrice(cost, foreign ? { ...rules, tiers: [], roundingStep: 0 } : rules); // the bands are in your own currency
     };
     const cleaned = cleanCaption(p.rawCaption, {
         contactLine: settings.contactLine,

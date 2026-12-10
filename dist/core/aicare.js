@@ -8,6 +8,7 @@ import { GENERIC_FORBIDDEN, checkReply, isAffirmative, isBargain, isNoReplyText,
 import { throughAiGate } from './ai.js';
 import { listProducts } from './catalog.js';
 import { addAiLog, addLead } from './leads.js';
+import { hasActiveOrder, orderTurn } from './orderChat.js';
 import { notifyOwner } from './publisher.js';
 import { renderProduct } from './render.js';
 import { getSettings } from './settings.js';
@@ -18,6 +19,7 @@ export const MESSAGES = {
     human: 'Sure, I’ve asked the owner to reach out to you personally. Thank you for your patience 🙏',
     bargain: 'I’ll check with the owner about the price and get back to you shortly 🙏',
     media: 'Thanks! I’ve passed this to the owner and they’ll get back to you shortly 🙏',
+    orderGroup: (number) => `Great choice! 🎉 Please message us directly to place your order: https://wa.me/${number}`,
     order: (title) => `Great choice! 🎉 I’ve let the owner know you’d like ${title ? `the ${title}` : 'this'}. They’ll confirm availability and payment details with you shortly.`,
 };
 const VISIBLE = new Set(['posted', 'queued', 'approved', 'soldout']);
@@ -78,8 +80,9 @@ export async function answerInquiry(ctx, q, deps) {
             return { kind: 'skip', reason: 'customer-cap' };
     }
     const text = q.texts.join('\n').trim();
-    if (!q.media && isNoReplyText(text))
-        return { kind: 'skip', reason: 'no-reply-needed' };
+    const inOrder = hasActiveOrder(ctx, q.chatId, q.customerId, now);
+    if (!q.media && !inOrder && isNoReplyText(text))
+        return { kind: 'skip', reason: 'no-reply-needed' }; // "ok" mid-order means "use my name"
     const mem = memoryOf(ctx, q.chatId);
     const all = (await listProducts(ctx)).filter((p) => VISIBLE.has(p.status));
     // Which item is this about?
@@ -121,15 +124,44 @@ export async function answerInquiry(ctx, q, deps) {
     };
     if (q.media)
         return handoff(MESSAGES.media, 'media', 'media');
-    if (needsHuman(text))
+    if (!inOrder && needsHuman(text))
         return handoff(MESSAGES.human, 'human', 'asked-for-human');
-    if (isOrderIntent(text))
-        return handoff(MESSAGES.order(itemTitle), 'order', 'order-intent');
     // "yes please" right after the assistant offered to tell the owner is an order.
     const lastBot = [...mem.history].reverse().find((t) => t.role === 'assistant')?.content ?? '';
-    if (isAffirmative(text) && /\bowner\b/i.test(lastBot))
-        return handoff(MESSAGES.order(itemTitle), 'order', 'order-intent');
-    if (isBargain(text))
+    const startsOrder = isOrderIntent(text) || (isAffirmative(text) && /\bowner\b/i.test(lastBot));
+    // A public group is no place for names and addresses: send them to a private chat.
+    if (q.channel === 'group' && startsOrder)
+        return handoff(MESSAGES.orderGroup(ctx.tenant.number), 'order', 'order-intent');
+    // Taking an order in a private chat: fixed questions (quantity, name, address, confirm), no model.
+    let nudge = '';
+    if (q.channel !== 'group') {
+        if (deps.test && startsOrder && focus) {
+            return { kind: 'reply', reply: `(test) I would start taking an order for ${itemTitle}: I'd ask the quantity, the name and the delivery address, then confirm.`, reason: 'order-started', productId: product, item: itemTitle };
+        }
+        if (!deps.test) {
+            const turn = await orderTurn(ctx, q, {
+                text,
+                item: focus ? { productId: focus.id, title: itemTitle, unitPrice: facts[0]?.price !== null && prices.length ? prices[0] : null, stock: focus.stock ?? null, soldOut: focus.status === 'soldout' } : null,
+                startsOrder, settings, now,
+            });
+            nudge = turn.nudge;
+            // The owner must hear about these: a sold-out item someone wanted, or a customer the order flow gave up on.
+            if (turn.reply !== null && (turn.reason === 'order-soldout' || turn.reason === 'order-handoff'))
+                return handoff(turn.reply, 'order', turn.reason);
+            if (turn.reply !== null) {
+                mem.history.push({ role: 'user', content: text.slice(0, 600) }, { role: 'assistant', content: turn.reply.slice(0, 600) });
+                mem.history.splice(0, Math.max(0, mem.history.length - 12));
+                if (product)
+                    mem.productId = product;
+                await countAi(ctx, day);
+                await addAiLog(ctx, { at: now, channel: q.channel, customer: q.customerName || q.customerId, asked: text.slice(0, 200), answered: turn.reply.slice(0, 300), kind: 'reply', reason: turn.reason ?? 'order-step', item: itemTitle });
+                return { kind: 'reply', reply: turn.reply, reason: turn.reason ?? 'order-step', productId: product, item: itemTitle, orderId: turn.orderId };
+            }
+        }
+    }
+    if (!inOrder && startsOrder)
+        return handoff(MESSAGES.order(itemTitle), 'order', 'order-intent'); // ordering isn't set up for this item: the owner takes it
+    if (!inOrder && isBargain(text))
         return handoff(MESSAGES.bargain, 'bargain', 'bargain');
     let raw;
     try {
@@ -161,15 +193,16 @@ export async function answerInquiry(ctx, q, deps) {
     }
     if (parsed.handoff)
         return handoff(guard.text, 'question', 'model-handoff');
+    const finalText = nudge ? `${guard.text}\n\n${nudge}` : guard.text;
     mem.history.push({ role: 'user', content: text.slice(0, 600) }, { role: 'assistant', content: guard.text });
     mem.history.splice(0, Math.max(0, mem.history.length - 12));
     if (product)
         mem.productId = product;
     if (!deps.test) {
         await countAi(ctx, day);
-        await addAiLog(ctx, { at: now, channel: q.channel, customer: q.customerName || q.customerId, asked: text.slice(0, 200), answered: guard.text.slice(0, 300), kind: 'reply', reason: 'answered', item: itemTitle });
+        await addAiLog(ctx, { at: now, channel: q.channel, customer: q.customerName || q.customerId, asked: text.slice(0, 200), answered: finalText.slice(0, 300), kind: 'reply', reason: 'answered', item: itemTitle });
     }
-    return { kind: 'reply', reply: guard.text, reason: 'answered', productId: product, item: itemTitle };
+    return { kind: 'reply', reply: finalText, reason: 'answered', productId: product, item: itemTitle };
 }
 /** Does this vendor group name show up anywhere (used by the plugin to never answer in vendor groups)? */
 export const isVendorChat = async (ctx, chatId) => Boolean(await getVendor(ctx, chatId));

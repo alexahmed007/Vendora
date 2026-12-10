@@ -36,10 +36,13 @@ export const config = {
     statusAudienceMax: num(process.env.STATUS_AUDIENCE_MAX, 800),
     // AI customer care
     aiMaxConcurrent: num(process.env.AI_MAX_CONCURRENT, 2),
-    aiCustomerHourlyCap: num(process.env.AI_CUSTOMER_HOURLY_CAP, 10),
+    aiCustomerHourlyCap: num(process.env.AI_CUSTOMER_HOURLY_CAP, 20),
     aiGroupPer10Min: num(process.env.AI_GROUP_PER_10_MIN, 6),
     aiMaxMessageAgeMin: num(process.env.AI_MAX_MESSAGE_AGE_MIN, 30),
     aiSettingsCacheMs: num(process.env.AI_SETTINGS_CACHE_MS, 5_000),
+    // Broadcast pacing (seconds between two messages)
+    broadcastGapMinSec: num(process.env.BROADCAST_GAP_MIN_SEC, 30),
+    broadcastGapMaxSec: num(process.env.BROADCAST_GAP_MAX_SEC, 90),
     // Capacity
     maxSessions: num(process.env.MAX_SESSIONS, 3),
     sessionStartStaggerMs: num(process.env.SESSION_START_STAGGER_MS, 4000),

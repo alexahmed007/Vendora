@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { getAi } from '../core/ai.js';
 import { aiSentOn, answerInquiry, isOpenNow, isVendorChat } from '../core/aicare.js';
 import { cleanJid } from '../core/jid.js';
+import { clearOrderDrafts, hasActiveOrder } from '../core/orderChat.js';
 import { listLeads, pruneLeads } from '../core/leads.js';
 import { definePlugin } from '../core/plugin.js';
 import { findSent } from '../core/queue.js';
@@ -133,6 +134,7 @@ export default definePlugin({
             for (const k of [...pendingOf(ctx).keys()])
                 if (k.startsWith(`${m.chatId}|`))
                     pendingOf(ctx).delete(k);
+            clearOrderDrafts(ctx, m.chatId); // you took over: a half-finished order is dropped
             return;
         }
         const s = await settingsOf(ctx);
@@ -176,7 +178,8 @@ export default definePlugin({
         if (!m.text && !media)
             return;
         // "away": give the owner a chance first, unless the shop is closed. Others: a short pause to collect a burst of messages.
-        const waitMs = kind === 'dm' && s.aiMode === 'away' && isOpenNow(s, now) ? s.aiAwayDelaySec * 1_000 : 4_000;
+        const midOrder = hasActiveOrder(ctx, m.chatId, m.userId, now); // a customer in the middle of an order gets quick answers
+        const waitMs = kind === 'dm' && s.aiMode === 'away' && isOpenNow(s, now) && !midOrder ? s.aiAwayDelaySec * 1_000 : 4_000;
         const key = `${m.chatId}|${m.userId}`;
         const existing = pendingOf(ctx).get(key);
         if (existing) {
