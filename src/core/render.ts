@@ -5,8 +5,15 @@ import type { Product } from './catalog.js';
 import type { TenantSettings } from './settings.js';
 import type { VendorSource } from './vendors.js';
 
+/** A vendor's own markup beats the price bands; the bands beat the flat default. */
 export function rulesFor(settings: TenantSettings, vendor?: VendorSource | null): PricingRules {
-  return { ...DEFAULT_RULES, markupPercent: vendor?.markupPercent ?? settings.markupPercent, roundingStep: settings.roundingStep };
+  const vendorOverride = vendor?.markupPercent ?? null;
+  return {
+    ...DEFAULT_RULES,
+    markupPercent: vendorOverride ?? settings.markupPercent,
+    tiers: vendorOverride === null ? settings.priceTiers : [],
+    roundingStep: settings.roundingStep,
+  };
 }
 
 export interface Rendered {
@@ -30,7 +37,7 @@ export function renderProduct(p: Product, settings: TenantSettings, vendor: Vend
     if (p.manualPrice !== null && primary && m.start === primary.start) return p.manualPrice;
     // The rounding step is in the reseller's own currency; leave foreign-currency prices unrounded.
     const foreign = symbolFor(m.currency, settings.currencySymbol) !== settings.currencySymbol;
-    return resalePrice(cost, foreign ? { ...rules, roundingStep: 0 } : rules);
+    return resalePrice(cost, foreign ? { ...rules, tiers: [], roundingStep: 0 } : rules); // the bands are in your own currency
   };
 
   const cleaned = cleanCaption(p.rawCaption, {

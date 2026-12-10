@@ -105,7 +105,7 @@ async function shop(groups = GROUPS, counter) {
   // the pick: Gadgets Hub has been seen posting priced photos, so it leads the locked groups
   hints.noteHint(S.ctx, 'gh@g.us');
   S.say('.menu'); await must(() => /Reseller dashboard/.test(S.last()));
-  S.say('4'); await must(() => /\*Vendor groups\*/.test(S.last()) && /Most vendor groups are locked/.test(S.last()));
+  S.say('5'); await must(() => /\*Vendor groups\*/.test(S.last()) && /Most vendor groups are locked/.test(S.last()));
   assert.match(S.last(), /1️⃣  \*➕ Add vendor groups\*/);
   S.say('1'); await must(() => /\*Add vendor groups\*/.test(S.last()));
   const t = S.last();
@@ -139,7 +139,7 @@ async function shop(groups = GROUPS, counter) {
 {
   const many = {}; for (let i = 1; i <= 12; i++) many[`g${i}@g.us`] = { id: `g${i}@g.us`, subject: `Vendor ${String(i).padStart(2, '0')}`, announce: true, size: 10, participants: [] };
   const S = await shop(many);
-  S.say('.menu'); await must(() => /Reseller dashboard/.test(S.last())); S.say('4'); await must(() => /\*Vendor groups\*/.test(S.last())); S.say('1');
+  S.say('.menu'); await must(() => /Reseller dashboard/.test(S.last())); S.say('5'); await must(() => /\*Vendor groups\*/.test(S.last())); S.say('1');
   await must(() => /12 groups · page 1 of 2/.test(S.last()));
   assert.match(S.last(), /7️⃣  \*🔒 Vendor 07\*/); assert.ok(!/Vendor 08/.test(S.last()));
   const next = [...S.last().matchAll(/(\d)️⃣  \*([^*]+)\*/g)].find((m) => /Next page/.test(m[2]))[1];
@@ -151,7 +151,7 @@ async function shop(groups = GROUPS, counter) {
 // ═══ D. the picker for posting groups ════════════════════════════════════════
 {
   const S = await shop();
-  S.say('.menu'); await must(() => /Reseller dashboard/.test(S.last())); S.say('2'); await must(() => /\*Posting\*/.test(S.last()));
+  S.say('.menu'); await must(() => /Reseller dashboard/.test(S.last())); S.say('3'); await must(() => /\*Posting\*/.test(S.last()));
   S.say('2'); await must(() => /\*Groups to post to\*/.test(S.last()) && /Choose ➕ Add groups/.test(S.last()));
   S.say('1'); await must(() => /\*Add groups to post to\*/.test(S.last()));
   const t = S.last();

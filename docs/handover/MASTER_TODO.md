@@ -1,0 +1,70 @@
+# MASTER TODO (every outstanding item found in the conversation)
+
+Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-dependent. Items marked "already in code" exist but are unverified.
+
+## 1. CRITICAL / immediate (do first, in this order)
+- [ ] Unzip `reseller-core-stage6-wip.zip`; `npm install`; `npm run build`; confirm tsc clean and suites smoke..smoke7 pass (expected: 10/18/16/17/15/7/5).
+- [ ] Fix KI-01 in `scripts/smoke8.mjs` (first `lowStock` assertion expects `[1]`), run `node scripts/smoke8.mjs`.
+- [ ] Finish smoke8 (rest of part C: orders; part D: assistant takes orders) and write smoke9 (see guide). Fix every REAL bug they reveal.
+- [ ] Add smoke8/smoke9 to the `npm test` chain in package.json.
+- [ ] Update README.md, `.env.example` (BROADCAST_GAP_MIN_SEC / MAX_SEC), docs (Home layout, `.orders`, `.report`, price bands, orders/stock/broadcast/summary); bump version to 0.3.0.
+- [ ] Produce `reseller-core-stage6.zip` and a short honest summary; update this handover package.
+- [ ] (U) Tell the user the price-band edge quirk (KI-07) and ask whether to add a "marginal" mode.
+
+## 2. Feature implementation tasks
+Stage 6 (already in code, needs tests/fixes): [ ] order conversation integration · [ ] orders dashboard · [ ] manual order flow · [ ] stock UI + reservation · [ ] reports + summary · [ ] broadcast list + sender · [ ] settings additions · [ ] price-band screen.
+Later (proposed, see roadmap): [ ] renewal reminders · [ ] billing/payment records · [ ] admin analytics/alerts · [ ] `.admin` broadcast · [ ] auto-approve trusted vendors · [ ] vendor status/DM ingestion · [ ] watermark (decision on library) · [ ] perceptual hash · [ ] marginal price bands · [ ] per-tenant plugin flags/prefix · [ ] multi-item orders · [ ] scheduled posting · [ ] web dashboard (optional) · [ ] sharding.
+
+## 3. Backend tasks
+- [ ] Verify `core/aicare.ts` ↔ `core/orderChat.ts` integration paths (order-started/step/confirmed/cancelled/soldout/handoff/noroom) with `aiTakeOrders` on and off.
+- [ ] Verify business plugin ordering vs aicare (business priority 35 consumes "subscribe"/"STOP" for non-owner DMs before the AI).
+- [ ] Consider persisting order drafts (currently memory only, KI-10) and pruning orders (KI-11).
+- [ ] Consider reserving stock at payment instead of creation (KI-08) (U).
+- [ ] Review `maybeSendSummary` (marks the day before sending).
+
+## 4. Frontend (WhatsApp UI) tasks
+- [ ] Walk through every new numbered screen once on a phone for wording/length (Home 8 options; Settings 11; AI 10).
+- [ ] Verify wizard prompts read well in English and Pidgin.
+
+## 5. Database tasks
+- [ ] Add retention/pruning policy for orders and subscribers (not defined).
+- [ ] Consider indexes if Mongo `getAll()` scans slow down (catalog, orders, leads, jobs).
+- [ ] No migration tooling exists; if a stored shape changes, handle absent fields (all new Product/Settings fields are optional/merged).
+
+## 6. API and integration tasks
+- [ ] (P) Verify with real vendor posts: album headers, `fileSha256`, forwarded captions, price parsing.
+- [ ] (P) Verify posting: media download/re-send, ordering, pacing, status visibility.
+- [ ] (P) Verify group/status reply detection, `groupFetchAllParticipating` flags.
+- [ ] (P) Verify AI provider keys, model names, answer quality, guard false positives.
+- [ ] Verify the typed-prompt LID fix with the user (C-03).
+
+## 7. Security tasks
+- [ ] Review customer-data handling (names/addresses/phones unencrypted; deletion/export; NDPR) (U).
+- [ ] Remind the user to rotate API keys that were hard-coded in the old MEGA-MDX `config.ts`.
+- [ ] Keep `.env` out of git; strong Atlas password; consider IP allowlist when the host has a static IP.
+- [ ] Review consent text for AI replies/broadcast (U).
+
+## 8. Testing and debugging
+- [ ] Keep every suite green; keep strict waits (`must`); sleep between repeated commands (cooldowns).
+- [ ] Re-run `smoke7` (deploy checks) after stage 6 changes (it passed on the working tree today).
+- [ ] Add a regression test for each pilot bug.
+- [ ] Consider a CI workflow.
+
+## 9. Deployment and infrastructure
+- [ ] (U) Confirm Render plan (sleep/spin-down?) and write `docs/DEPLOY_RENDER.md` (Koyeb guide exists).
+- [ ] Build the Docker image on a machine with Docker and fix anything the simulation missed.
+- [ ] Measure real memory per online session (`/health` `rssMb`) and set MAX_SESSIONS accordingly.
+- [ ] Ensure exactly one instance; verify the rolling-deploy takeover behavior on the real host.
+
+## 10. Documentation
+- [ ] Update README/PILOT/DEPLOY and these handover files after each stage.
+- [ ] Write the customer-facing terms / ban-risk disclosure (draft in PILOT.md) and a customer quick-start.
+
+## 11. Final production readiness checklist (nothing here is done)
+- [ ] Pilot completed with ≥1 real reseller for a week; issues triaged.
+- [ ] Posting verified at conservative limits with no WhatsApp warnings.
+- [ ] AI verified on real conversations; hand-offs reach the owner.
+- [ ] Orders/stock verified end-to-end with a real customer.
+- [ ] Backups/exports and runbook exist; admin alerts working.
+- [ ] Billing/renewal process decided and working.
+- [ ] Legal/consent review done; product name decided.

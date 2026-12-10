@@ -197,7 +197,7 @@ async function shop(opts = {}) {
   const sock = fakeSock(`${number}:1@s.whatsapp.net`); const ctx = online(rec(`shop${n}`, number), sock);
   const host = new PluginHost({ sessions: fakeSessions }); [corePlugin, menuPlugin, { ...aic.default, schedules: [] }].forEach((p) => host.register(p));
   host.onSocket(ctx, sock); bs.registerPromptListener(sock);
-  await updateSettings(ctx, { markupPercent: 20, roundingStep: 100, brandName: 'Acme Home', contactLine: 'Order: 0901 111 2222', hoursStart: 0, hoursEnd: 0, shopInfo: 'Delivery within Lagos is ₦2,000. Pay by bank transfer.', aiMode: 'away', aiAwayDelaySec: 90, ...opts });
+  await updateSettings(ctx, { markupPercent: 20, roundingStep: 100, brandName: 'Acme Home', contactLine: 'Order: 0901 111 2222', hoursStart: 0, hoursEnd: 0, shopInfo: 'Delivery within Lagos is ₦2,000. Pay by bank transfer.', aiMode: 'away', aiAwayDelaySec: 90, aiTakeOrders: false, ...opts });   // these tests cover the hand-off path; order-taking has its own suite
   const kettle = mkProduct(); const table = mkProduct({ rawCaption: 'laptop table with drawer,8.000' }); await saveProduct(ctx, kettle); await saveProduct(ctx, table);
   await addVendor(ctx, 'VG@g.us', 'Shoe Plug'); await addTarget(ctx, 'CUST@g.us', 'Buyers');
   await recordSent(ctx, kettle.id, 'CUST@g.us', ['GMSG1']); await recordSent(ctx, kettle.id, 'status@broadcast', ['STMSG1']);
@@ -339,7 +339,7 @@ const toCust = (S, k) => S.sock.sent.filter((x) => x.jid === S.cust(k));
   S.dm(81, 'I want to buy the kenwood kettle'); await sleep(60); await updateSettings(S.ctx, { aiMode: 'always' }); S.dm(82, 'I want to buy the kettle'); await sleep(60); await S.run(Date.now() + 5_000);
   const say = (t) => up(S.sock, [msg({ chat: S.own, fromMe: true, text: t })]);
   say('.menu'); await must(() => /AI care: ✅ always · 🙋 1 lead/.test(lastText(S.sock)));
-  say('3'); await must(() => /\*AI customer care\*/.test(lastText(S.sock)) && /Assistant: ✅ ALWAYS/.test(lastText(S.sock)));
+  say('4'); await must(() => /\*AI customer care\*/.test(lastText(S.sock)) && /Assistant: ✅ ALWAYS/.test(lastText(S.sock)));
   say('1'); await must(() => /Assistant mode/.test(lastText(S.sock))); say('2'); await must(() => /Assistant is on \(away\)/.test(lastText(S.sock)));
   assert.equal((await getSettings(S.ctx)).aiMode, 'away');
   say('2'); await must(() => /It won’t reply in groups/.test(lastText(S.sock))); assert.equal((await getSettings(S.ctx)).aiReplyInGroups, false);
@@ -355,7 +355,7 @@ const toCust = (S, k) => S.sock.sent.filter((x) => x.jid === S.cust(k));
   S.dm(91, 'I want to buy the kenwood kettle', { pushName: 'Chioma' }); await sleep(60); await S.run(Date.now() + 5_000);
   const say = (t) => up(S.sock, [msg({ chat: S.own, fromMe: true, text: t })]);
   say('.menu'); await must(() => /🙋 1 lead/.test(lastText(S.sock)));
-  say('3'); await must(() => /\*AI customer care\*/.test(lastText(S.sock)));
+  say('4'); await must(() => /\*AI customer care\*/.test(lastText(S.sock)));
   say('7'); await must(() => /\*Leads\*/.test(lastText(S.sock)) && /Chioma/.test(lastText(S.sock)));
   say('1'); await must(() => /wa\.me\/2347020000091/.test(lastText(S.sock)) && /Wants: order · Kenwood electric kettle/.test(lastText(S.sock)));
   say('1'); await must(() => /Marked as done/.test(lastText(S.sock))); assert.equal((await listLeads(S.ctx, { open: true })).length, 0);

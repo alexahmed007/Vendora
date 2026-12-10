@@ -33,6 +33,10 @@ export interface Product {
   postedAt?: number | null;
   /** Why the last attempt failed, if it did. */
   postError?: string | null;
+  /** Units in stock when the reseller tracks it (null/undefined = not tracked). Orders reserve from it. */
+  stock?: number | null;
+  /** True when the item is "sold out" because stock reached 0 (so more stock puts it back on sale). */
+  stockSoldOut?: boolean;
 }
 
 const catalog = (ctx: TenantContext) => ctx.store('catalog');

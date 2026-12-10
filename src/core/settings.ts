@@ -1,6 +1,8 @@
 import type { TenantContext } from './tenantContext.js';
 
 /** Per-reseller settings that the pricing, caption and AI features read. Edited from the dashboard. */
+import type { Tier } from '../lib/pricingEngine.js';
+
 export interface TenantSettings {
   /** Shown on the dashboard and used when rewriting vendor captions. */
   brandName: string;
@@ -8,6 +10,8 @@ export interface TenantSettings {
   contactLine: string;
   /** Default markup applied to vendor prices, in percent. */
   markupPercent: number;
+  /** Markup by price band (e.g. +30% up to ₦7,000 ... +21% above ₦19,000). When set it replaces the flat markup; a vendor's own markup still wins. */
+  priceTiers: Tier[];
   /** Round selling prices up to a multiple of this (0 = off). */
   roundingStep: number;
   /** Used when a vendor wrote a bare number with no currency. */
@@ -47,12 +51,32 @@ export interface TenantSettings {
   shopInfo: string;
   /** Extra tone notes, e.g. "Use light Pidgin when the customer does." */
   aiInstructions: string;
+
+  // ── orders ──
+  /** Let the assistant take orders in private chats (quantity, name, address, confirmation). */
+  aiTakeOrders: boolean;
+  /** Added to every delivered order (0 = free / not charged). */
+  deliveryFee: number;
+  /** Bank details sent to the customer once an order is confirmed. Empty = you send them yourself. */
+  paymentInfo: string;
+  /** Message the customer when you mark an order paid or delivered. */
+  orderUpdates: boolean;
+
+  // ── reports and broadcast ──
+  summaryEnabled: boolean;
+  /** Local hour (0-23) after which the daily summary is sent. */
+  summaryHour: number;
+  /** Customers who opted in can receive "new arrivals" broadcasts. */
+  broadcastEnabled: boolean;
+  /** Most broadcast messages per day once the account has warmed up. */
+  broadcastDailyCap: number;
 }
 
 export const DEFAULT_SETTINGS: TenantSettings = {
   brandName: '',
   contactLine: '',
   markupPercent: 0,
+  priceTiers: [],
   roundingStep: 100,
   currencySymbol: '₦',
   postingEnabled: true,
@@ -72,6 +96,14 @@ export const DEFAULT_SETTINGS: TenantSettings = {
   hoursEnd: 21,
   shopInfo: '',
   aiInstructions: '',
+  aiTakeOrders: true,
+  deliveryFee: 0,
+  paymentInfo: '',
+  orderUpdates: true,
+  summaryEnabled: true,
+  summaryHour: 20,
+  broadcastEnabled: false,
+  broadcastDailyCap: 50,
 };
 
 export async function getSettings(ctx: TenantContext): Promise<TenantSettings> {

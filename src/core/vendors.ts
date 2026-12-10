@@ -8,8 +8,6 @@ export interface VendorSource {
   /** Overrides the reseller's default markup for this vendor (null = use the default). */
   markupPercent: number | null;
   enabled: boolean;
-  /** Automatically approve and queue only products with a high-confidence parsed price. */
-  autoApprove?: boolean;
   addedAt: number;
   /** Watermarks / slogans to strip from this vendor's captions. */
   stripPhrases: string[];
@@ -51,7 +49,7 @@ export async function addVendor(ctx: TenantContext, chatId: string, name: string
     await saveVendor(ctx, updated);
     return updated;
   }
-  const v: VendorSource = { chatId, name: name || chatId, markupPercent: null, enabled: true, autoApprove: false, addedAt: Date.now(), stripPhrases: [] };
+  const v: VendorSource = { chatId, name: name || chatId, markupPercent: null, enabled: true, addedAt: Date.now(), stripPhrases: [] };
   await saveVendor(ctx, v);
   return v;
 }

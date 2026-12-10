@@ -10,6 +10,8 @@ import { appCtxFrom, askNumber, askText, askValue, back, go, replace, runApp, st
 import { aiScreens } from '../ui/aiScreens.js';
 import { groupScreens } from '../ui/groupPicker.js';
 import { listLeads } from '../core/leads.js';
+import { listOrders } from '../core/orders.js';
+import { businessScreens } from '../ui/businessScreens.js';
 import { publishScreens } from '../ui/publishScreens.js';
 
 /** The reseller's dashboard: items from vendors, vendor groups, and settings. Numbered, in their own chat. */
@@ -20,10 +22,11 @@ const screens: ScreenMap = {
   ...publishScreens,
   ...aiScreens,
   ...groupScreens,
+  ...businessScreens,
   // ── home ──────────────────────────────────────────────────────────────────
   home: {
     async view({ ctx }) {
-      const [s, counts, vendors, q, leads] = await Promise.all([getSettings(ctx), countByStatus(ctx), listVendors(ctx), queueSummary(ctx), listLeads(ctx, { open: true })]);
+      const [s, counts, vendors, q, leads, open] = await Promise.all([getSettings(ctx), countByStatus(ctx), listVendors(ctx), queueSummary(ctx), listLeads(ctx, { open: true }), listOrders(ctx, { status: ['pending', 'paid'] })]);
       return {
         title: s.brandName || 'Reseller dashboard',
         subtitle: 'Control panel',
@@ -32,19 +35,33 @@ const screens: ScreenMap = {
           `Vendor groups: ${vendors.length} · New items: ${counts.new} · Posted: ${counts.posted}`,
           `Posting: ${q.enabled ? '✅ on' : '⏸️ paused'} · today ${q.sentToday}/${q.limitToday} · ${q.pending} in queue${q.failed ? ` · ❌ ${q.failed} failed` : ''}`,
           `AI care: ${s.aiMode === 'off' ? '⏸️ off' : `✅ ${s.aiMode}`}${leads.length ? ` · 🙋 ${leads.length} lead${leads.length === 1 ? '' : 's'}` : ''}`,
-          `Default markup: ${s.markupPercent}% · Contact line: ${s.contactLine || '_not set_'}`,
+          `Orders: ${open.length ? `🧾 ${open.length} open` : 'none open'}`,
+          `${s.priceTiers.length ? `Price bands: ${s.priceTiers.length}` : `Default markup: ${s.markupPercent}%`} · Contact line: ${s.contactLine || '_not set_'}`,
         ].join('\n'),
         options: [
           { label: `📦 Items (${counts.new} new)`, value: 'items', description: 'Review what vendors posted' },
+          { label: `🧾 Orders${open.length ? ` (${open.length} open)` : ''}`, value: 'orders', description: 'Customers who ordered' },
           { label: '📣 Posting', value: 'posting', description: 'Where to post, queue, limits, kill switch' },
-          { label: '🤖 AI customer care', value: 'ai', description: 'Answers customers, hands you the orders' },
+          { label: '🤖 AI customer care', value: 'ai', description: 'Answers customers, takes orders' },
           { label: '🏪 Vendor groups', value: 'vendors', description: 'Sources, markup per vendor' },
-          { label: '⚙️ Settings', value: 'settings', description: 'Brand, contact line, markup, rounding' },
+          { label: '🛍️ Shop tools', value: 'shop', description: 'Stock, reports, broadcast list' },
+          { label: '⚙️ Settings', value: 'settings', description: 'Brand, prices, delivery, payment' },
           { label: '🔄 Refresh', value: 'refresh' },
         ],
       };
     },
-    select: (value) => (value === 'items' ? go('items', { page: 0 }) : value === 'posting' ? go('posting') : value === 'ai' ? go('ai') : value === 'vendors' ? go('vendors') : value === 'settings' ? go('settings') : stay()),
+    select: (value) => {
+      switch (value) {
+        case 'items': return go('items', { page: 0 });
+        case 'orders': return go('orders', { tab: 'open', page: 0 });
+        case 'posting': return go('posting');
+        case 'ai': return go('ai');
+        case 'vendors': return go('vendors');
+        case 'shop': return go('shop');
+        case 'settings': return go('settings');
+        default: return stay();
+      }
+    },
   },
 
   // ── items ─────────────────────────────────────────────────────────────────
@@ -167,13 +184,11 @@ const screens: ScreenMap = {
         text: [
           `Status: ${v.enabled ? '✅ importing' : '⏸️ off'}`,
           `Markup: ${v.markupPercent !== null ? `${v.markupPercent}% (just for this vendor)` : `${s.markupPercent}% (your default)`}`,
-          `Trusted auto-approval: ${v.autoApprove ? '✅ on (clear prices only)' : '⏸️ off'}`,
           `Watermark text removed: ${v.stripPhrases.length ? v.stripPhrases.map((x) => `“${cut(x, 24)}”`).join(', ') : 'none'}`,
         ].join('\n'),
         options: [
           { label: '✏️ Markup for this vendor', value: 'markup', description: 'Send a number, or "default"' },
           { label: v.enabled ? '⏸️ Stop importing' : '▶️ Start importing', value: 'toggle' },
-          { label: v.autoApprove ? '⏸️ Turn off auto-approval' : '🤝 Trust this vendor (auto-approve)', value: 'autoapprove', description: 'Only high-confidence priced items; existing posting limits still apply' },
           { label: '🧼 Remove watermark text', value: 'strip', description: 'A slogan or name vendors add' },
           ...(v.stripPhrases.length ? [{ label: '🧽 Clear watermark list', value: 'clearstrip' }] : []),
           { label: '🗑️ Remove this vendor', value: 'remove' },
@@ -201,11 +216,6 @@ const screens: ScreenMap = {
         case 'toggle':
           await saveVendor(app.ctx, { ...v, enabled: !v.enabled });
           return stay(v.enabled ? '⏸️ Stopped importing from this group.' : '▶️ Importing again.');
-        case 'autoapprove':
-          await saveVendor(app.ctx, { ...v, autoApprove: !v.autoApprove });
-          return stay(v.autoApprove
-            ? '⏸️ Auto-approval disabled. New products will wait for your review.'
-            : '✅ Trusted vendor enabled. Only products with a high-confidence price will be auto-approved and queued. Items with missing or uncertain prices will still need your review.');
         case 'strip': {
           const phrase = await askText(app, 'Send the exact text to remove from this vendor’s captions (e.g. their slogan):', 80);
           if (!phrase) return stay('Cancelled.');
@@ -237,6 +247,7 @@ const screens: ScreenMap = {
           `Default markup: ${s.markupPercent}%`,
           `Round prices up to: ${s.roundingStep ? formatMoney(s.roundingStep, s.currencySymbol) : 'no rounding'}`,
           `Currency symbol: ${s.currencySymbol}`,
+          `Price bands: ${s.priceTiers.length ? `${s.priceTiers.length} set` : 'none'} · Delivery fee: ${s.deliveryFee ? formatMoney(s.deliveryFee, s.currencySymbol) : 'none'}`,
         ].join('\n'),
         options: [
           { label: '🏷️ Brand name', value: 'brand', description: 'Shown on your dashboard' },
@@ -244,6 +255,12 @@ const screens: ScreenMap = {
           { label: '💹 Default markup %', value: 'markup', description: 'Added to vendor prices' },
           { label: '🔢 Price rounding', value: 'rounding', description: 'e.g. always end in 00' },
           { label: '💱 Currency symbol', value: 'currency', description: 'For prices with no symbol' },
+          { label: '📈 Price bands', value: 'tiers', description: s.priceTiers.length ? `${s.priceTiers.length} bands set` : 'A different % for cheap and expensive items' },
+          { label: '🚚 Delivery fee', value: 'delivery', description: s.deliveryFee ? formatMoney(s.deliveryFee, s.currencySymbol) : 'not charged' },
+          { label: '💳 Payment details', value: 'payment', description: s.paymentInfo ? 'saved (sent when an order is confirmed)' : 'Bank details for customers' },
+          { label: `🔔 Order updates: ${s.orderUpdates ? 'ON' : 'OFF'}`, value: 'updates', description: 'Tell customers when you mark paid / delivered' },
+          { label: `🧾 Daily summary: ${s.summaryEnabled ? 'ON' : 'OFF'}`, value: 'summary', description: 'Sent to you each evening' },
+          { label: '🕗 Summary hour', value: 'summaryhour', description: `after ${s.summaryHour}:00` },
         ],
       };
     },
@@ -269,6 +286,36 @@ const screens: ScreenMap = {
         }
         case 'rounding':
           return go('rounding');
+        case 'tiers':
+          return go('tiers');
+        case 'delivery': {
+          const v = await askNumber(app, 'Delivery fee added to delivered orders (0 for none).', 0, 1_000_000);
+          if (v === null) return stay('Cancelled.');
+          await updateSettings(app.ctx, { deliveryFee: Math.round(v) });
+          return stay(v ? `✅ Delivery fee: ${formatMoney(Math.round(v), (await getSettings(app.ctx)).currencySymbol)}.` : '✅ No delivery fee.');
+        }
+        case 'payment': {
+          const v = await askText(app, 'Send your payment details (bank, account number, account name). They go to a customer when their order is confirmed. Max 300 characters. Send - to clear.', 300);
+          if (v === null) return stay('Cancelled.');
+          await updateSettings(app.ctx, { paymentInfo: v === '-' ? '' : v });
+          return stay(v === '-' ? '🧹 Payment details cleared.' : '✅ Payment details saved.');
+        }
+        case 'updates': {
+          const cur = (await getSettings(app.ctx)).orderUpdates;
+          await updateSettings(app.ctx, { orderUpdates: !cur });
+          return stay(cur ? '🔕 Customers won’t be messaged when you update an order.' : '🔔 Customers will be told when you mark an order paid or delivered.');
+        }
+        case 'summary': {
+          const cur = (await getSettings(app.ctx)).summaryEnabled;
+          await updateSettings(app.ctx, { summaryEnabled: !cur });
+          return stay(cur ? '🧾 Daily summary off.' : '🧾 Daily summary on.');
+        }
+        case 'summaryhour': {
+          const v = await askNumber(app, 'Send the daily summary after which hour? (0 to 23, e.g. 20)', 0, 23);
+          if (v === null) return stay('Cancelled.');
+          await updateSettings(app.ctx, { summaryHour: Math.round(v) });
+          return stay(`✅ Summary after ${Math.round(v)}:00.`);
+        }
         case 'currency': {
           const v = await askText(app, 'Send the currency symbol (e.g. ₦ or $ or GH₵):', 4);
           if (v === null) return stay('Cancelled.');

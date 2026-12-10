@@ -275,7 +275,7 @@ const C = mkProduct({ rawCaption: 'Mystery item no price', status: 'new', cost: 
 for (const p of [A, B, C]) await saveProduct(resCtx, p);
 
 say('.menu'); await must(() => /New items: 3/.test(lastText(rsock)) && /Posting: ✅ on/.test(lastText(rsock)));
-say('2'); await must(() => /\*Posting\*/.test(lastText(rsock)) && /Where: 1 group/.test(lastText(rsock)));           // 📣 Posting
+say('3'); await must(() => /\*Posting\*/.test(lastText(rsock)) && /Where: 1 group/.test(lastText(rsock)));           // 📣 Posting
 say('3'); await must(() => /Status posting on/.test(lastText(rsock)));                                                   // 📱 Status → ON
 assert.equal((await getSettings(resCtx)).postToStatus, true);
 say('0'); await sleep(40); await sleep(1100);

@@ -1,5 +1,4 @@
 import { config } from '../config.js';
-import { approveItems } from '../core/approve.js';
 import {
   findByHashes, findByMessage, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, type Product,
 } from '../core/catalog.js';
@@ -73,10 +72,6 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup): Promise<In
     if (existing.status === 'soldout') existing.status = 'new'; // vendor is selling it again
     await saveProduct(ctx, existing);
     await indexProduct(ctx, existing);
-    // Trusted vendors may auto-approve a repost only when this post contains a clear price.
-    if (vendor.autoApprove && existing.status === 'new' && primary?.confidence === 'high') {
-      await approveItems(ctx, [existing.id]);
-    }
     return { kind: 'repost', productId: existing.id, priceChanged };
   }
 
@@ -102,11 +97,6 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup): Promise<In
   };
   await saveProduct(ctx, product);
   await indexProduct(ctx, product);
-  // Auto-approval is deliberately conservative: missing, medium- and low-confidence prices
-  // remain in the owner's review list. Existing posting safeguards still govern delivery.
-  if (vendor.autoApprove && primary?.confidence === 'high') {
-    await approveItems(ctx, [product.id]);
-  }
   return { kind: 'created', productId: product.id };
 }
 
