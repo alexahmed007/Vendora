@@ -36,6 +36,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  *   'socket'      (ctx, sock)  a fresh socket exists: attach your listeners here.
  *                              They are removed automatically when the socket is replaced.
  *   'online'      (ctx)        connected
+ *   'linked'      (ctx)        connected for the first time ever (fires once per customer)
  *   'closed'      (ctx, code)  connection dropped
  *   'pairingCode' (ctx, code)  show this to the customer to link their number
  *   'halted'      (ctx, why)   session stopped and will NOT auto-reconnect
@@ -254,6 +255,12 @@ export class SessionManager extends EventEmitter {
       rt.offlineTimer = setInterval(() => void rt.setOffline?.(), config.offlineReassertMs);
       ctx.log.info('connected');
       this.emit('online', ctx);
+      if (!ctx.tenant.welcomedAt) {
+        // First connection since the number was linked: say so once (set before emitting so a quick reconnect can't repeat it).
+        ctx.tenant.welcomedAt = Date.now();
+        await patchTenant(ctx.id, { welcomedAt: ctx.tenant.welcomedAt }).catch(() => undefined);
+        this.emit('linked', ctx);
+      }
       return;
     }
 

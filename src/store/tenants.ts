@@ -15,6 +15,8 @@ export interface TenantRecord {
   createdAt: number;
   /** Extra numbers (digits only) allowed to run owner commands. */
   sudo: string[];
+  /** Set the first time this customer's session connects, so the welcome message is sent only once. */
+  welcomedAt?: number;
 }
 
 const registry = createStore('core').table!('tenants');

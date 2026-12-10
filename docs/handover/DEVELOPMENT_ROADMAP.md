@@ -5,7 +5,9 @@ Sequence rule: keep the original order unless a technical dependency forces a ch
 Completed stages (do not rebuild): 0 planning/audit, 1 multi-tenant core, 2 (+2.1–2.3) router/plugins/menus/admin, 3 (+3.1) ingestion/pricing/caption, 4 (+4.1) posting + numbered-menu swap + LID fix, 5 (+5.1, 5.2) AI customer care + plan extension + admin bootstrap + group picker, Deploy Kit v0.2.0.
 
 ---------------------------------------------------------------------------
-## STAGE 6 — Orders and business tools (APPROVED, 🚧 code written, tests incomplete)
+## STAGE 6 — Orders and business tools (APPROVED, ✅ COMPLETE 2026-12-07 as v0.3.0: 119 fake-socket checks green; ⚠️ nothing verified on a real phone yet)
+
+> The status brackets in the feature list below were written before the tests existed; every item now has automated coverage (smoke8/smoke9) but is still unverified on real WhatsApp.
 
 1. **Objective:** turn leads into tracked sales and give resellers business visibility: take orders, track stock, report, and message opted-in customers; plus the client's price bands.
 2. **Features (all coded; verification status in brackets):**

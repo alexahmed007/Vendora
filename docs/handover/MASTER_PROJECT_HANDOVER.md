@@ -52,7 +52,7 @@ Built: `lib/productSearch.ts`, `replyGuard.ts`, `aiPrompt.ts`; `core/ai.ts` (pro
 ### Deploy Kit — v0.2.0 (✅ steps simulated; ⚠️ Docker image never built)
 Built: `Dockerfile` (2-stage, node:22-bookworm-slim, no native modules, non-root, healthcheck, 350 MB heap), `.dockerignore`, `.gitignore`, `.npmrc`, `package-lock.json`, `src/doctor.ts` (`npm run doctor`), `src/version.ts`, fail-fast storage + `index.ts` early check, mongoose/pg moved to dependencies, taken-over-session (440) fix, `/health` extras, "🟢 Bot online" admin notice, `docs/DEPLOY.md` (Koyeb + Atlas), `docs/PILOT.md`. `smoke7.mjs` 5 checks (total 88). Deliverable `reseller-core-deploykit.zip` (LATEST VERIFIED RELEASE). After it the user said he had been running on Render with MongoDB and a customer is paired, and asked to go to Stage 6.
 
-### Stage 6 — Orders & business tools (🚧 IN PROGRESS, not released)
+### Stage 6 — Orders & business tools (✅ COMPLETE 2026-12-07, v0.3.0, `reseller-core-stage6.zip`; the text below is the pre-completion description, see CURRENT_PROJECT_STATUS.md)
 Approved scope: order capture, order lifecycle, stock counts, daily/weekly summary, broadcast list (opt-in) + the client's price bands (added mid-stage at the user's request).
 - ✅ Price bands: `lib/tierText.ts`, `TenantSettings.priceTiers`, `render.rulesFor`, Settings → Price bands screen (set/try/clear). Test coverage: smoke8 part A (passes).
 - ✅ Order conversation state machine `lib/orderFlow.ts` (smoke8 part B passes).

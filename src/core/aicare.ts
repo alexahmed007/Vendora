@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { buildMessages, buildSystemPrompt, type ProductFacts, type Turn } from '../lib/aiPrompt.js';
 import { parsePrices } from '../lib/priceParser.js';
+import { captionTitle } from '../lib/productTitle.js';
 import { formatMoney } from '../lib/pricingEngine.js';
 import { inQuietHours, localParts } from '../lib/postingPolicy.js';
 import { searchProducts } from '../lib/productSearch.js';
@@ -67,7 +68,7 @@ export const MESSAGES = {
 };
 
 const VISIBLE = new Set(['posted', 'queued', 'approved', 'soldout']);
-const titleOf = (caption: string) => (caption.split('\n').find((l) => l.trim()) ?? 'item').trim().slice(0, 60);
+const titleOf = (caption: string) => captionTitle(caption, 60);
 
 // ── per-tenant memory (small, in RAM, short-lived) ──────────────────────────
 

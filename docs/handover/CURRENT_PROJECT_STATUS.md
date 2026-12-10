@@ -1,30 +1,41 @@
-# CURRENT PROJECT STATUS (checkpoint) — 2026-11-29
+# CURRENT PROJECT STATUS (checkpoint) — 2026-12-07
 
-**Project:** Reseller Bot (`reseller-bot`, working tree `reseller-core`, user's repo folder `/workspaces/Vendora`). Multi-tenant WhatsApp bot for wholesale resellers (ingest vendor posts -> reprice -> post to groups/status -> AI customer care -> orders/stock/reports/broadcast).
+**Project:** Resella / Reseller Bot (`reseller-bot`, working tree `reseller-core`, user's repo folder `/workspaces/Vendora`). Multi-tenant WhatsApp bot for wholesale resellers (ingest vendor posts -> reprice -> post to groups/status -> AI customer care -> orders/stock/reports/broadcast).
 
 ## Where we stopped
-- **Latest COMPLETED and VERIFIED release:** Deploy Kit, `reseller-core-deploykit.zip`, package version **0.2.0**. 88 automated checks pass (10+18+16+17+15+7+5 across `scripts/smoke.mjs … smoke7.mjs`), all with fake WhatsApp sockets.
-- **Work in progress after that release (Stage 6 "Orders & business tools"), NOT yet packaged as a release:** present in the working tree and in `reseller-core-stage6-wip.zip` (snapshot made for this handover).
-  - Done and compiling: price bands (client's pricing request) incl. parser/UI/render; stock module; orders module; order-conversation state machine + glue wired into the AI engine; reports + evening summary; broadcast list; `business` plugin (`.orders`, `.report`, subscribe/STOP, schedules); `businessScreens` (orders, new order, stock, reports, broadcast, subscribers, price bands); Home menu re-laid-out; Settings/AI screens extended.
-  - Verification state of the working tree today: `tsc --noEmit` clean; `smoke.mjs`…`smoke7.mjs` all pass (88 checks) after the Home renumbering; `smoke8.mjs` (stage-6 tests) part A (price bands) and part B (order-flow state machine) PASS, part C (stock/orders) FAILS at ONE wrong test expectation (KNOWN_ISSUES KI-01), so the orders test and everything after it has not run; the assistant-order-conversation tests (part D) and `smoke9` (dashboard/reports/broadcast) are NOT written.
-- **The user's real-world state (🟡 user-reported):** running on Render with MongoDB, has paired a customer (pilot started). No pilot feedback recorded.
+- **Latest release: Stage 6 complete, package version 0.3.0, `reseller-core-stage6.zip`.** `npm test` runs 119 automated checks, all green, all with fake WhatsApp sockets: 10+18+16+17+15+7+5 (stages 1–5.2 + deploy kit) + 16 (`smoke8`: price bands, order flow, item titles, stock, orders, assistant takes orders) + 15 (`smoke9`: subscribe/STOP, broadcast engine, reports + evening summary, every new dashboard screen).
+- Verified only against fake sockets and a fake model. **Nothing in Stage 6 has been seen on a real phone.** Real-world state (🟡 user-reported, Nov 29): pairing works, Render + MongoDB deployment running with one paired customer; no pilot feedback recorded.
 
-## Exact next development task
-Finish Stage 6 (see NEXT_STAGE_IMPLEMENTATION_GUIDE.md):
-1. Fix KI-01 (one line), re-run `node scripts/smoke8.mjs`.
-2. Write smoke8 part D and smoke9 per the scenario lists in the guide; fix real bugs they reveal.
-3. Add smoke8/9 to `npm test`; run all suites clean.
-4. Update README / `.env.example` / docs; bump version to 0.3.0; produce `reseller-core-stage6.zip`.
-5. Report to the user what is and is not verified; raise the price-band edge question (KI-07).
+## What changed in the final Stage-6 pass (Dec 7)
+Audit confirmed the docs matched the code (suites 10/18/16/17/15/7/5 passed; smoke8 failed at KI-01 only). Then:
+- KI-01 fixed (test expectation). The never-run orders test passed without changes.
+- smoke8 finished (parts D: 12 assistant-order scenarios); smoke9 written; both added to `npm test`.
+- **Real bugs found by the new tests/reading and fixed:**
+  1. Item titles were the first line of the caption: the assistant said "*Kenwood electric kettle ₦9,600* is ₦9,600", orders stored titles with a price, and the **broadcast digest sent customers the vendor's raw caption incl. the wholesale price**. New `lib/productTitle.ts` (`captionTitle`) strips prices/emoji clutter; used by the order flow, the dashboard and the digest; also the low-stock list.
+  2. A subscriber typing "stop" mid-order was unsubscribed but the half-finished order stayed alive (the draft later asked for an address). Opt-out now drops the draft.
+  3. A broadcast whose last job was skipped (customer unsubscribed meanwhile) never sent the "finished" notice.
+  4. The manual-order and add-subscriber prompts accepted local numbers (0803…), creating a JID WhatsApp can't deliver to; they now require the country code.
+  5. Orders created in the same millisecond listed in arbitrary order; the order number now breaks ties.
+
+## Baileys 7.2.0 migration + Render build failure (2026-12-09)
+- User reported Render failing: `src/core/message.ts(101,5): TS2322 'string | number | symbol' not assignable to 'string'` (build of commit 62adcf0, package 0.2.0, Render chose Node 26.15 because `engines` was open-ended; build command was just `npm run build`).
+- Could NOT reproduce with Baileys rc14, 7.1.1 or 7.2.0 (all compile with the original line). Root cause unconfirmed; most likely a stale cached `node_modules` or a different resolved dependency tree on Render (no install step in the build command). Mitigations shipped: `String(getContentType(...))` so the typing can't matter; Baileys pinned exactly to **7.2.0** (migrated, lockfile regenerated); `engines` `>=20.19.0 <25` + `.node-version` = 22; DEPLOY.md has a Render section (`npm ci && npm run build`, clear build cache once).
+- 7.2.0 checks: build clean; 119 checks green; real library constructs a socket with our options; every Baileys export we import exists; no native modules added (only a Node>=20 preinstall check). `sharp`/`jimp` are still not installed, so photo thumbnails are skipped (same as before; sending still works). **Real WhatsApp behaviour of 7.2.0 (pairing, LID handling, receiving) is unverified.**
+
+## First real-phone pilot (2026-12-10) and v0.3.1
+User tested the deployed bot (Render, Baileys 7.2.0, Node 22): builds, starts, links the admin number, posts vendor items to the user's group. Findings and fixes (all in v0.3.1, tests added to smoke8/smoke9, 121 checks):
+1. A TV caption "Ultra-HD 4k ... Fixed price: 395k" was read as two prices (4k = ₦4,000). Fix: `2k/4k/8k` next to resolution words (Ultra-HD, UHD, HDR, inch(es), Smart…) or before TV/video/camera words is not a price; a bare 4k on a TV/camera line is dropped when a bigger price is also written ("TV 4K 150k"); a price written right after a price word ("Fixed price:", "@", "=") now beats an unlabelled one.
+2. "iPhone 17 Pro | … | 1.320M @ Ikeja" had no price found (the parser had no million suffix) so the item was held back. Fix: `1.320M`, `1.2m`, `N2.5m`, `2 million`, `1 mil`; a bare `5M HDMI cable` or `1.5m rope` stays a length.
+3. A newly linked customer got no confirmation (only the admin's "Bot online" note existed). Fix: on a customer's first-ever connection they get a short welcome in their own chat and the admin gets "✅ id (number) is linked and online"; once only (`welcomedAt` on the tenant record), skipped for the admin's own number. NOTE: existing customers who linked before this release will get the welcome once on their next connect.
+Observed OK on a real phone: pairing code flow for a second number, link success, posting. Still unverified on a real phone: Stage 6 orders/stock/broadcast.
+
+## Exact next steps
+1. User decision (KI-07): keep stepped price bands, or add a monotonic "marginal" mode? Tell the client about the edge quirk.
+2. Run the Day-4 pilot checklist (`docs/PILOT.md`) on a real phone; send back logs/screens. Pilot results decide the order of Stages 7–9 (proposals only, see DEVELOPMENT_ROADMAP.md).
+3. Open design questions: KI-08 (reserve stock at order vs at payment), KI-09 (auto-send payment details), KI-13 defaults.
 
 ## Do NOT assume
-- That Stage 6 works (only its pure parts are tested).
-- That anything beyond pairing/menus/Mongo-on-Render has been verified on a real phone.
-- That the Docker image builds (never built).
-- That the stage numbering 7/8 in the roadmap is approved (proposal only).
+- That Stage 6 works on real WhatsApp. That the Docker image builds (never built). That stages 7/8 are approved.
 
 ## Quick commands
-`npm install` (uses `.npmrc` legacy-peer-deps; add `--omit=optional` to skip native DB drivers) · `npm run build` · `npm test` (stages 1–5.2 + deploy suites; smoke8 not included yet) · `node scripts/smoke8.mjs` · `npm run doctor` · `npm run cli -- list`. Tests refuse to run if MONGO_URL/POSTGRES_URL/MYSQL_URL/DB_URL are set.
-
-## Files delivered so far (all in the user's downloads from this chat)
-`reseller-core-stage1.zip`, `stage2`, `stage2.1`, `stage2.2`, `stage2.3`, `stage3`, `stage3.1`, `stage4`, `stage4.1`, `stage5`, `stage5.1`, `stage5.2`, `reseller-core-deploykit.zip` (latest verified). Plus (with this handover) `reseller-core-stage6-wip.zip` and `HANDOVER_PACKAGE.zip`.
+`npm install` (`.npmrc` legacy-peer-deps; `npm ci --omit=optional` also works) · `npm run build` · `npm test` (all 9 suites) · `node scripts/smokeN.mjs` · `npm run doctor` · `npm run cli -- list`. Tests refuse to run if MONGO_URL/POSTGRES_URL/MYSQL_URL/DB_URL are set.

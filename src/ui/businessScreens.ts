@@ -10,19 +10,22 @@ import type { TenantContext } from '../core/tenantContext.js';
 import { getVendor } from '../core/vendors.js';
 import { parseTierText, describeTiers } from '../lib/tierText.js';
 import { formatMoney, resalePrice } from '../lib/pricingEngine.js';
+import { captionTitle } from '../lib/productTitle.js';
 import { searchProducts } from '../lib/productSearch.js';
 import { askNumber, askText, askValue, back, go, replace, stay, type ScreenMap } from './appUi.js';
 import { rulesFor } from '../core/render.js';
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const PAGE = 6;
+/** Digits of an international number (no leading 0: that is a local format WhatsApp can't deliver to), or null. */
+export const intlPhone = (t: string): string | null => { const d = t.replace(/\D/g, ''); return d.length >= 8 && d.length <= 15 && !d.startsWith('0') ? d : null; };
 const ago = (ts: number) => {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60_000));
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 const ICON = { pending: '⏳', paid: '💰', delivered: '✅', cancelled: '❌' } as const;
 const VISIBLE = new Set(['posted', 'queued', 'approved', 'soldout']);
-const titleOf = (p: Product) => (p.rawCaption.split('\n').find((l) => l.trim()) ?? 'item').trim().slice(0, 50);
+const titleOf = (p: Product) => captionTitle(p.rawCaption, 50);   // never the vendor's price: orders, digests and customer messages use this
 
 /** Message the customer on their order chat. Returns whether it went out. */
 async function messageCustomer(ctx: TenantContext, o: Order, text: string): Promise<boolean> {
@@ -169,7 +172,7 @@ export const businessScreens: ScreenMap = {
       if (qty === null) return stay('Cancelled.');
       const name = await askText(app, 'Customer’s name?', 60);
       if (name === null) return stay('Cancelled.');
-      const phone = await askValue<string>(app, { prompt: 'Their phone number with country code (digits only), or - to skip:', hint: 'Send 8-15 digits, or -', parse: (t) => (t === '-' ? '' : /^\d{8,15}$/.test(t.replace(/\D/g, '')) && t.replace(/\D/g, '').length >= 8 ? t.replace(/\D/g, '') : null) });
+      const phone = await askValue<string>(app, { prompt: 'Their phone number with country code (digits only, no leading 0, e.g. 2348031234567), or - to skip:', hint: 'Start with the country code, not 0 (e.g. 2348031234567), or send -', parse: (t) => (t.trim() === '-' ? '' : intlPhone(t)) });
       if (phone === null) return stay('Cancelled.');
       const address = await askText(app, 'Delivery address (or send "pickup"):', 200);
       if (address === null) return stay('Cancelled.');
@@ -329,7 +332,7 @@ export const businessScreens: ScreenMap = {
       if (value.startsWith('page:')) return replace('subscribers', { page: Number(value.slice(5)) });
       if (value.startsWith('s:')) return go('subscriber', { jid: value.slice(2) });
       if (value === 'add') {
-        const phone = await askValue<string>(app, { prompt: 'Their phone number with country code (digits only). Only add people who asked to join:', hint: 'Send 8-15 digits.', parse: (t) => { const d = t.replace(/\D/g, ''); return d.length >= 8 && d.length <= 15 ? d : null; } });
+        const phone = await askValue<string>(app, { prompt: 'Their phone number with country code (digits only, no leading 0, e.g. 2348031234567). Only add people who asked to join:', hint: 'Start with the country code, not 0 (e.g. 2348031234567).', parse: intlPhone });
         if (phone === null) return stay('Cancelled.');
         const name = await askText(app, 'Their name (or - to skip):', 60);
         if (name === null) return stay('Cancelled.');

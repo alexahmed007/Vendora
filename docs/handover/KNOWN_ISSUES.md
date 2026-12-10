@@ -1,4 +1,16 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-11-29)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-07, after Stage 6)
+
+**Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
+
+**New since then (found in the final pass):**
+- **KI-23** The price parser is heuristic. The first pilot found two real misses (resolution "4k", million suffix; both fixed). Expect more with real vendor captions (other abbreviations, "1.3M" written as "1,3M", prices in words). Ask the user to send any caption that came out wrong and add it to smoke8 section B3.
+- **KI-21** Render build failure (TS2322 in message.ts) root cause unconfirmed, see CURRENT_PROJECT_STATUS.md. If it recurs after the user deploys 0.3.0 with `npm ci && npm run build`, ask for the full log including the install step.
+- **KI-22** Baileys 7.2.0 is unverified on real WhatsApp (pairing code, session restore from the database, receiving group/DM messages, sending photos without a thumbnail library).
+- **KI-17** A broadcast job that was `sending` when the process crashed stays `sending` forever (never re-sent, by design, but also never marked failed, so that broadcast never reports completion). Found by reading, not tested. Fix idea: mark stale `sending` jobs `failed` on tick, like posting recovery.
+- **KI-18** Owner-only text still derives names from the raw first caption line (queue screen names, `notifyOwner` posting notices, publisher), so it can show the vendor's price. Harmless for the owner; customer-facing text and orders use `captionTitle`.
+- **KI-19** The evening summary marks the day at the first check after `summaryHour`; if nothing has happened yet at that moment and something happens later, there is no summary that day (open orders keep it alive).
+- **KI-20** An item's name shown to customers is the first caption line with prices removed; vendor captions that start with a slogan ("NEW ARRIVAL!!!") give a poor name. A caption-editing/name field was never built.
+- Doc corrections: the guide's expected first reply for stock 5 omitted the deliberate "(only N left)" suffix (shown when 1–5 are in stock).
 
 Nothing here is invented to look complete. Items marked ❓ are uncertain; items marked ⚠️ are unverified on real systems.
 

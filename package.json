@@ -1,6 +1,6 @@
 {
   "name": "reseller-bot",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "Multi-tenant WhatsApp bot for wholesale resellers",
   "type": "module",
   "main": "dist/index.js",
@@ -9,13 +9,13 @@
     "typecheck": "tsc --noEmit",
     "start": "node --max-old-space-size=350 dist/index.js",
     "cli": "node dist/cli.js",
-    "test": "npm run build && node scripts/smoke.mjs && node scripts/smoke2.mjs && node scripts/smoke3.mjs && node scripts/smoke4.mjs && node scripts/smoke5.mjs && node scripts/smoke6.mjs && node scripts/smoke7.mjs",
+    "test": "npm run build && node scripts/smoke.mjs && node scripts/smoke2.mjs && node scripts/smoke3.mjs && node scripts/smoke4.mjs && node scripts/smoke5.mjs && node scripts/smoke6.mjs && node scripts/smoke7.mjs && node scripts/smoke8.mjs && node scripts/smoke9.mjs",
     "smoke": "node scripts/smoke.mjs",
     "doctor": "node dist/doctor.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "^7.2.0",
+    "@whiskeysockets/baileys": "7.2.0",
     "dotenv": "^16.4.5",
     "mongoose": "^9.0.2",
     "pg": "^8.16.3",
@@ -30,6 +30,6 @@
     "typescript": "^5.4.0"
   },
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=20.19.0 <25"
   }
 }

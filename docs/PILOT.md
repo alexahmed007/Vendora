@@ -30,8 +30,16 @@ Stages 3 to 5 have only been tested with simulated messages. Expect surprises, a
 ## Day 3: the assistant
 1. In `.menu` → AI customer care → Shop info: delivery, payment, location.
 2. `.ai test how much is the <item>?` Try a few: a price, something not in the post (a size), "last price?", "I want to buy".
-3. Mode **away**. A friend DMs her; she doesn't answer; after the wait the assistant should reply, and orders should arrive as leads.
+3. Mode **away**. A friend DMs her; she doesn't answer; after the wait the assistant should reply. With *Take orders* ON (default) an order request starts the quantity/name/address questions; with it OFF it arrives as a lead.
 4. A friend replies to a post in her test group, and to her status.
+
+## Day 4: orders, stock, reports (stage 6, never yet tried on a real phone)
+1. Settings → Price bands: paste her table; check three real vendor items against a hand calculation. Ask her whether the stepped edges are acceptable (₦7,000 sells at ₦9,100 but ₦7,100 at ₦8,900).
+2. Set Delivery fee and Payment details. AI mode *always*, friend's phone: place a full order (quantity, name, address, yes). Check her private notice, `.orders`, and the stock count.
+3. Mark paid / delivered; the friend should receive the update messages.
+4. Stock: set 1 on an item, order it, watch it sell out; cancel the order and watch it come back.
+5. `.report`, and wait for the evening summary.
+6. Broadcast: turn it ON, friend sends "subscribe", then "STOP". Then re-subscribe and send a tiny test broadcast to 1–2 friends only.
 
 ## What to send me
 - The `[boot]` line and any `[fatal]`, `[halted]`, `ai reply blocked`, or `post failed` lines from the logs.
@@ -42,4 +50,4 @@ Stages 3 to 5 have only been tested with simulated messages. Expect surprises, a
 ## Done when
 - 20+ vendor posts parsed with no wrong price (or the wrong ones are understood and fixable).
 - A day of posting at her limits with no WhatsApp warnings.
-- The assistant answered real questions correctly and handed over orders to her.
+- The assistant answered real questions correctly and took (or handed over) orders for her; an order, a stock change and a report were checked against reality.

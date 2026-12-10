@@ -5,6 +5,7 @@ import { ensureControlTenant } from './core/bootstrap.js';
 import { rssMb, startMemoryGuard } from './core/memoryGuard.js';
 import { PluginHost } from './core/pluginHost.js';
 import { SessionManager } from './core/sessionManager.js';
+import { announceLinked } from './core/welcome.js';
 import type { TenantContext } from './core/tenantContext.js';
 import { registerPromptListener } from './ui/menuSession.js';
 import { getAdapter } from './store/pluginStore.js';
@@ -42,6 +43,11 @@ sessions.on('online', (ctx: TenantContext) => {
     const states = sessions.list().map((c) => `${c.id}: ${c.state}`).join(' · ');
     void notifyAdmin(sessions, `🟢 Bot online · v${VERSION}${BUILD ? ` (${BUILD})` : ''} · storage ${storage} · memory ${rssMb()}MB\nSessions ${sessions.list().length}/${config.maxSessions}: ${states}`);
   }, 45_000).unref();
+});
+
+// A customer connected for the very first time: welcome them and tell the admin (a few seconds in, once the session is settled).
+sessions.on('linked', (ctx: TenantContext) => {
+  setTimeout(() => void announceLinked(sessions, ctx).catch((err) => console.warn(`[welcome] ${ctx.id}: ${(err as Error).message}`)), 5_000).unref();
 });
 
 sessions.on('halted', async (ctx: TenantContext, why: string) => {

@@ -93,7 +93,9 @@ ok('a configured but unreachable database stops the bot with a clear [fatal] mes
   assert.ok(pkg.dependencies.mongoose && pkg.dependencies.pg, 'production databases must be real dependencies'); assert.ok(pkg.optionalDependencies['better-sqlite3'] && !pkg.dependencies['better-sqlite3']);
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')); assert.ok(lock.packages['node_modules/mongoose'] && lock.packages['node_modules/@whiskeysockets/baileys']);
   const { VERSION } = await import('../dist/version.js'); assert.equal(VERSION, pkg.version);
-  assert.ok(pkg.engines.node === '>=20.19.0');
+  assert.equal(pkg.engines.node, '>=20.19.0 <25', 'Render picks the newest Node that satisfies engines: an open-ended range gave it Node 26 (untested)');
+  assert.equal(readFileSync('.node-version', 'utf8').trim(), '22', 'Render and the Dockerfile both use the Node 22 the tests run on');
+  assert.equal(pkg.dependencies['@whiskeysockets/baileys'], '7.2.0', 'Baileys is pinned exactly: an open range let a deploy without the lockfile pull in different typings');
   ok('Docker kit: two-stage build without native modules or git, 350MB heap, health check, non-root user, secrets and data excluded; lockfile present; production databases are real dependencies');
 }
 

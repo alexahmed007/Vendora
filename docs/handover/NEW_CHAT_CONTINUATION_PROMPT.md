@@ -1,5 +1,7 @@
 # NEW CHAT CONTINUATION PROMPT
 
+> **Updated 2026-12-07: Stage 6 is DONE (v0.3.0, `reseller-core-stage6.zip`, 119 checks).** The STEP 2 text below describes the old task and is superseded: attach `reseller-core-stage6.zip` + `HANDOVER_PACKAGE.zip`, run STEP 1 (expect 10/18/16/17/15/7/5/16/15 checks), then ask the user which of: pilot findings, the price-band "marginal" question (KI-07), KI-17, or a proposed Stage 7+ item to do next. Do not build Stages 7–9 without confirmation.
+
 HOW TO USE: start a new Claude conversation, attach these files, then paste everything inside the box below as your first message.
 Attach (in order of importance):
 1. `HANDOVER_PACKAGE.zip` (all the .md handover documents)

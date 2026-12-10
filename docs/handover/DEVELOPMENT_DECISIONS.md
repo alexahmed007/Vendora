@@ -37,6 +37,8 @@ IDs are stable references used by the other handover files.
 - **D-27 [ASSISTANT] Order taking (Stage 6):** fixed question flow (no model) in PRIVATE chats only; a public group reply sends the customer to a private chat; stock is reserved when the order is placed; cancelled orders release stock; owner always notified privately; the assistant never takes payment (it may SEND the reseller's saved payment details after confirmation if `paymentInfo` is set).
 - **D-28 [ASSISTANT] Broadcast (Stage 6):** opt-in only ("subscribe"), "STOP" always honoured (even when broadcasts are off), every message ends with the unsubscribe line, slow (30–90 s gaps), own daily cap with warm-up, shares the kill switch and rate-limit pause with posting. Defaults OFF.
 
+- **D-29 [ASSISTANT] Item names in customer-facing text** come from `captionTitle()` (no prices of any kind). **D-30 [ASSISTANT]** Phone numbers typed by the owner must include the country code (a leading 0 is refused). **D-31 [ASSISTANT]** "STOP" from a subscriber also drops a half-finished order in that chat.
+
 ## D. Corrections made during development (mistakes found -> fix; do not repeat)
 - **C-01** Buttons are for the RECIPIENT: when the owner (the bot account) is the one answering, buttons are inert -> numbered text everywhere the owner answers; later no buttons at all (D-10).
 - **C-02** "No pairing code" report: cause was an EMPTY registry; boot now says so. Then: the CLI did not load `.env` (CLI used local files, the bot used the database from `.env`) -> CLI imports config first; both print `[store] using ...`.
@@ -51,13 +53,14 @@ IDs are stable references used by the other handover files.
 - **C-11** Interactive menus blocked the per-tenant message queue up to 60 s -> detached (D-19).
 - **C-12** `+30%` was parsed as "and above" in the price-band parser (caught by a test); fixed.
 - **C-13** A posting test depended on wall-clock time -> fixed future date.
+- **C-15** (Stage 6 final pass) A customer-facing digest leaked the vendor's raw caption price, item titles carried prices, opt-out left a live order draft, a finished broadcast with a skipped last job never reported completion, and local-format phone numbers produced undeliverable JIDs. All fixed with tests; lesson: derive names/prices for customers from ONE helper, never from `rawCaption`.
 - **C-14** A real hard-coded-API-key problem exists in the user's OLD MEGA-MDX `config.ts` (keys + owner number as defaults). The user was told to rotate keys; this project's `config.ts` has no secrets.
 
 ## E. Approaches that must NOT be repeated
 1. WhatsApp buttons/lists for owner menus (or at all). 2. Requiring commands typed inside vendor groups. 3. Global (non-tenant) singletons for socket, cooldowns, dedupe, caches. 4. Reading only `messages[0]`. 5. Falling back to local files when a DB is configured. 6. Marking presence online. 7. Letting a failed DB read look like "no data". 8. Putting API keys/numbers as config defaults. 9. Sending/posting to status without a real audience. 10. Letting the AI state any price not derived from the item. 11. Asking for names/addresses in a PUBLIC group. 12. Presenting an unverified assumption as fact (the user explicitly values honest "not tested on a real phone" statements). 13. Changing menu numbering without updating tests. 14. Writing tests that cannot fail (see C-09). 15. Running tests against a real DB (all suites refuse when DB env vars are set and ignore `.env`).
 
 ## F. Conventions
-- Delivery: each stage ships as a ZIP (`reseller-core-<stage>.zip`) with updated README, tests, and an honest "tested only with fakes" statement. Version in package.json bumps with releases (0.2.0 = Deploy Kit). Docs live in `README.md` and `docs/`.
+- Delivery: each stage ships as a ZIP (`reseller-core-<stage>.zip`) with updated README, tests, and an honest "tested only with fakes" statement. Version in package.json bumps with releases (0.2.0 = Deploy Kit, 0.3.0 = Stage 6). Docs live in `README.md` and `docs/`.
 - Naming: tenant ids lowercase alnum 2–24 chars; control tenant id `control`; store namespaces snake_case; screens lower-case ids; commands lower-case; order numbers #1001+; zips named by stage.
 - Code style: strict TypeScript, ESM, pure logic in `src/lib`, WhatsApp/DB side effects in `src/core` and `src/plugins`, UI in `src/ui`; plugins are thin; every plugin default-exports `definePlugin({...})`.
 - Tests: `scripts/smokeN.mjs`, plain Node asserts, fake sockets, strict waits, command cooldown sleeps, isolated tenant ids per scenario (shared `./data` within one script).

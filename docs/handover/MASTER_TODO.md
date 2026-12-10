@@ -1,14 +1,16 @@
 # MASTER TODO (every outstanding item found in the conversation)
 
+> Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
+
 Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-dependent. Items marked "already in code" exist but are unverified.
 
 ## 1. CRITICAL / immediate (do first, in this order)
-- [ ] Unzip `reseller-core-stage6-wip.zip`; `npm install`; `npm run build`; confirm tsc clean and suites smoke..smoke7 pass (expected: 10/18/16/17/15/7/5).
-- [ ] Fix KI-01 in `scripts/smoke8.mjs` (first `lowStock` assertion expects `[1]`), run `node scripts/smoke8.mjs`.
-- [ ] Finish smoke8 (rest of part C: orders; part D: assistant takes orders) and write smoke9 (see guide). Fix every REAL bug they reveal.
-- [ ] Add smoke8/smoke9 to the `npm test` chain in package.json.
-- [ ] Update README.md, `.env.example` (BROADCAST_GAP_MIN_SEC / MAX_SEC), docs (Home layout, `.orders`, `.report`, price bands, orders/stock/broadcast/summary); bump version to 0.3.0.
-- [ ] Produce `reseller-core-stage6.zip` and a short honest summary; update this handover package.
+- [x] (done 2026-12-07) Unzip `reseller-core-stage6-wip.zip`; `npm install`; `npm run build`; confirm tsc clean and suites smoke..smoke7 pass (expected: 10/18/16/17/15/7/5).
+- [x] (done 2026-12-07) Fix KI-01 in `scripts/smoke8.mjs` (first `lowStock` assertion expects `[1]`), run `node scripts/smoke8.mjs`.
+- [x] (done 2026-12-07) Finish smoke8 (rest of part C: orders; part D: assistant takes orders) and write smoke9 (see guide). Fix every REAL bug they reveal.
+- [x] (done 2026-12-07) Add smoke8/smoke9 to the `npm test` chain in package.json.
+- [x] (done 2026-12-07) Update README.md, `.env.example` (BROADCAST_GAP_MIN_SEC / MAX_SEC), docs (Home layout, `.orders`, `.report`, price bands, orders/stock/broadcast/summary); bump version to 0.3.0.
+- [x] (done 2026-12-07) Produce `reseller-core-stage6.zip` and a short honest summary; update this handover package.
 - [ ] (U) Tell the user the price-band edge quirk (KI-07) and ask whether to add a "marginal" mode.
 
 ## 2. Feature implementation tasks

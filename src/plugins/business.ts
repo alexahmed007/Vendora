@@ -1,5 +1,6 @@
 import { addSubscriber, broadcastTick, isSubscribeRequest, isSubscribed, isUnsubscribe, pruneBroadcasts, removeSubscriber } from '../core/broadcast.js';
 import { cleanJid } from '../core/jid.js';
+import { clearOrderDrafts } from '../core/orderChat.js';
 import { definePlugin } from '../core/plugin.js';
 import { formatReport, gatherReport, maybeSendSummary, type ReportKind } from '../core/reports.js';
 import { getSettings } from '../core/settings.js';
@@ -25,6 +26,7 @@ export default definePlugin({
     if (isUnsubscribe(text)) {
       if (!(await isSubscribed(ctx, m.chatId))) return; // "stop" to something else: not ours
       await removeSubscriber(ctx, m.chatId);
+      clearOrderDrafts(ctx, m.chatId); // "stop" in the middle of an order: don't leave a draft that later asks for an address
       await reply('You’ve been unsubscribed and won’t get any more updates. Reply *SUBSCRIBE* anytime to join again. 🙏');
       return true;
     }

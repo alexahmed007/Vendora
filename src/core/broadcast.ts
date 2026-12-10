@@ -116,6 +116,7 @@ export async function broadcastTick(ctx: TenantContext, deps: BroadcastDeps = {}
   const gap = () => nextGapMs(config.broadcastGapMinSec, config.broadcastGapMaxSec, deps.rand);
   if (!(await isSubscribed(ctx, job.jid))) {
     await jobs(ctx).set(job.id, { ...job, state: 'skipped', finishedAt: now, error: 'unsubscribed meanwhile' });
+    await finishedCheck(ctx, job.broadcastId, notify); // the skipped job may have been the last one
     return { kind: 'skipped', jobId: job.id };
   }
 

@@ -1,4 +1,4 @@
-# reseller-bot (multi-tenant core, dashboard, vendor ingestion, posting, AI customer care, deploy kit)
+# reseller-bot (multi-tenant core, dashboard, vendor ingestion, posting, AI customer care, deploy kit, orders & business tools)
 
 One process, one WhatsApp session per customer ("tenant"). Built on the old bot's store/plugin ideas,
 without the economy/games and without single-tenant globals.
@@ -13,7 +13,7 @@ without the economy/games and without single-tenant globals.
 
 ## Run
     cp .env.example .env              # set ONE database URL (or leave blank for JSON files) and ADMIN_NUMBER (your own number, country code first)
-    npm install --legacy-peer-deps    # add --omit=optional to skip DB drivers you don't use
+    npm ci                            # exact versions from package-lock.json (use npm install only when changing dependencies); add --omit=optional to skip DB drivers you don't use
     npm run build
     npm start                         # creates your admin account from ADMIN_NUMBER on first boot and prints its pairing code
 Link it (WhatsApp > Linked devices > Link with phone number). From then on, in your own chat:
@@ -71,6 +71,17 @@ Turn it on with `.ai on` or `.menu` -> AI customer care. It is OFF by default an
 - `.ai test <question>` shows what it would say, privately, sending nothing.
 - Providers (tried in order): AI_BASE_URL+AI_API_KEY (any OpenAI-compatible), GROQ_API_KEY, GEMINI_API_KEY. Keys are YOURS; cost is capped by the per-reseller daily limit.
 
+## Orders & business tools (stage 6)
+Home menu: 1 Items · 2 Orders · 3 Posting · 4 AI customer care · 5 Vendor groups · 6 Shop tools · 7 Settings · 8 Refresh.
+
+- **Price bands** (Settings → Price bands): a different markup % by the vendor's price, typed in one message, e.g. `1000-7000 add 30 percent`, `20000 upward 21 percent`. A vendor's own markup still wins; bands replace the flat markup. Note: bands are *stepped*, so a vendor price just under an edge can sell for more than one just over it (₦7,000 → ₦9,100 but ₦7,100 → ₦8,900 with the example table).
+- **The assistant takes orders** (AI customer care → Take orders, private chats only): quantity → name → address (or "pickup") → summary → "yes". Fixed questions, no model; a side question is answered and the customer is steered back; "cancel" works at every step; two unusable answers hand over to you. In a group it sends the customer to your private chat. Confirmed orders reserve stock, notify you with a wa.me link, and send your payment details if you saved them.
+- **Orders** (`.menu` → Orders, or `.orders`): open/past orders, detail, Mark paid / delivered (the customer is told when *Order updates* is on), Send payment details, Add a note, Cancel (returns stock), and **New order** for sales you took yourself (use the international number, e.g. 2348031234567, not 0803…).
+- **Stock** (Shop tools → Stock): set a count per item; reaching 0 marks it sold out by itself and more stock puts it back on sale; untracked items are never limited.
+- **Reports** (Shop tools → Reports, or `.report [today|week]`) and an **evening summary** after the hour you choose (once a day, only if something happened or orders are still open).
+- **Broadcast list** (Shop tools → Broadcast list): off by default. Only customers who reply "subscribe" are on it; "STOP" always works; messages go out one at a time, slowly (30–90 s apart, `BROADCAST_GAP_MIN_SEC/MAX_SEC`), under a daily cap with the same warm-up, quiet hours and kill switch as posting, each ending with the unsubscribe line.
+- Item names shown to customers and in orders/digests never contain a price (neither the vendor's nor yours).
+
 ## Layout
     src/core/sessionManager.ts   one socket per tenant: backoff + jitter, safe teardown, pairing, plan enforcement
     src/core/pluginHost.ts       loads plugins (dynamic import), commands, hooks, per-tenant schedules
@@ -88,6 +99,9 @@ Turn it on with `.ai on` or `.menu` -> AI customer care. It is OFF by default an
     src/lib/productSearch.ts replyGuard.ts aiPrompt.ts      find the item, check replies, build the prompt (pure)
     src/core/ai.ts aicare.ts leads.ts                       model providers + failover, the care engine, leads and the reply log
     src/plugins/                 core, admin (menu), menu (dashboard), ingest (vendor posts), publish (posting), aicare (customer care). Add a file here to add a plugin.
+    src/core/stock.ts orders.ts orderChat.ts reports.ts broadcast.ts   stock counts, orders, the order conversation, reports, the broadcast list
+    src/lib/orderFlow.ts tierText.ts productTitle.ts                   order state machine, price-band text, item names (pure)
+    src/ui/businessScreens.ts    orders / new order / stock / reports / broadcast / price-band screens;  src/plugins/business.ts  .orders .report, subscribe/STOP, summary + broadcast timers
     src/store/                   pluginStore (patched), tenantStore (table-per-tenant), tenants registry
 
 ## Writing a plugin (src/plugins/example.ts)
@@ -111,10 +125,13 @@ Turn it on with `.ai on` or `.menu` -> AI customer care. It is OFF by default an
 - A reply ignored? Set MENU_DEBUG=true: the log shows chat id, sender and quoting of every message that arrives while a menu is open.
 
 ## Tests
-    npm test    # build + 10 store/auth checks, 17 router/host/menu checks, 16 parsing/ingestion/dashboard/admin checks
-                # 17 posting checks, 15 plan-extension/AI-care checks, 7 group-picker checks, 5 deployment checks. (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
+    npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
+                # 7 group-picker, 5 deployment, 17 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
+                # 16 stage-6 part 2 (subscribe/STOP, first-connection welcome, broadcast engine, reports, summary, every new dashboard screen) = 121 checks.
+                # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)
+Everything in stage 6 (order conversation with real customers, payment/delivery messages, broadcast delivery and opt-in, the evening summary) has only been run against fake sockets.
 Real vendor message shapes (album headers, file hashes), real AI answers (model names and quality), how real customers' status/group replies arrive, downloading and re-sending real photos, status posts actually appearing,
 whether WhatsApp tolerates the posting pace on a real number, memory per *online* session.
 Please send me captions your vendors really use that the preview gets wrong.

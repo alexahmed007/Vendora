@@ -98,7 +98,7 @@ export async function getOrder(ctx: TenantContext, id: string): Promise<Order | 
 
 export async function listOrders(ctx: TenantContext, opts: { status?: OrderStatus[] } = {}): Promise<Order[]> {
   const all = Object.values(await orders(ctx).getAll()) as Order[];
-  return all.filter((o) => !opts.status || opts.status.includes(o.status)).sort((a, b) => b.createdAt - a.createdAt);
+  return all.filter((o) => !opts.status || opts.status.includes(o.status)).sort((a, b) => b.createdAt - a.createdAt || b.number - a.number);   // newest first; the order number breaks ties
 }
 
 export type StatusChange = { ok: true; order: Order } | { ok: false; reason: string };

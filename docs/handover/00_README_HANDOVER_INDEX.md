@@ -16,12 +16,15 @@ Purpose: let a brand-new AI conversation continue the project exactly where this
 | NEXT_STAGE_IMPLEMENTATION_GUIDE.md | Step-by-step plan and test scenarios to finish Stage 6 |
 
 ## Code snapshots (separate ZIPs, NOT inside this package)
-- `reseller-core-stage6-wip.zip` — LATEST working tree (Deploy Kit v0.2.0 + Stage 6 in progress; contains a copy of these docs under `docs/handover/`).
+- `reseller-core-stage6.zip` — LATEST release (v0.3.0, Stage 6 complete, 119 checks; contains a copy of these docs under `docs/handover/`). Supersedes `reseller-core-stage6-wip.zip`.
 - `reseller-core-deploykit.zip` — last fully verified release (v0.2.0, 88 checks passing).
 - Earlier stage zips (stage1 … stage5.2) were delivered during the conversation and are superseded.
 
 ## How to start the new chat
 1. New conversation. 2. Attach HANDOVER_PACKAGE.zip + reseller-core-stage6-wip.zip (+ deploykit zip). 3. Paste the prompt from NEW_CHAT_CONTINUATION_PROMPT.md. 4. The new AI must audit first and report discrepancies before changing anything.
+
+## Status update 2026-12-07
+Stage 6 is finished and released as 0.3.0 (119 fake-socket checks green; five real bugs fixed, listed in CURRENT_PROJECT_STATUS.md). The three lines below describe the earlier 2026-11-29 state and are kept for history.
 
 ## Honest status in three lines
 - Verified (fake WhatsApp only): stages 1–5.2 and the Deploy Kit, 88 automated checks; the working tree still passes them.

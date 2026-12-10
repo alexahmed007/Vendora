@@ -54,3 +54,11 @@ The bot is built for small hosts, but the numbers are estimates until you measur
 - Never commit `.env` or paste keys into chat. If a key ever leaks, rotate it.
 - Keep a record of which customers are on which plan: `.admin list`.
 - The service is a single process: don't run it on your laptop and on Koyeb with the same database at the same time.
+
+## Render (what to set, and why)
+- **Runtime:** Node. The repo pins Node 22 (`.node-version`, `engines` `>=20.19.0 <25`). Without that, Render picks the newest Node that satisfies `engines` (it picked 26 once), which is untested.
+- **Build command:** `npm ci && npm run build`. Use `npm ci` (installs exactly what `package-lock.json` says) rather than `npm install`, and always include the install step: a bare `npm run build` compiles against whatever `node_modules` is lying around in Render's cache.
+- **Start command:** `npm start`
+- **Environment:** `ADMIN_NUMBER`, `MONGO_URL` (and `NODE_ENV=production`), as in step 1–3 above. Local files are lost on every Render deploy, so a database is mandatory.
+- **After changing dependencies or the Node version:** use *Manual Deploy → Clear build cache & deploy* once.
+- Commit `package-lock.json` (and `.node-version`). Baileys is pinned to an exact version (7.2.0) in `package.json`; upgrade it deliberately, run `npm test`, and commit the new lockfile.

@@ -6,7 +6,7 @@ Status legend used in all handover files:
 - ⚠️ UNVERIFIED = built and unit-tested only; never confirmed on real WhatsApp / real host / real model.
 - 🚧 IN PROGRESS, 📋 PLANNED, ❓ UNCERTAIN.
 
-Snapshot date: 2026-11-29. Package version in package.json: 0.2.0 (the Deploy Kit release). The working tree is slightly ahead of that release (Stage 6 work in progress, see CURRENT_PROJECT_STATUS.md).
+Snapshot date: 2026-12-07. Package version: 0.3.1 (Stage 6 release + first-pilot fixes; new `core/welcome.ts`, `welcomedAt` on tenants, `linked` event), Baileys 7.2.0 (exact pin), Node 22 (`.node-version`; engines `>=20.19.0 <25`). All Stage-6 modules below are tested with fakes (smoke8/smoke9); none is verified on real WhatsApp. New pure helper: `src/lib/productTitle.ts` (`captionTitle`, item names without prices).
 
 ---------------------------------------------------------------------------
 ## 1. What the system is
@@ -70,7 +70,7 @@ The bot account IS the reseller's own WhatsApp account (linked device). Therefor
 ---------------------------------------------------------------------------
 ## 4. Folder and file map (working tree; line counts approximate)
 
-Root: `package.json` (v0.2.0), `package-lock.json`, `tsconfig.json`, `.npmrc`, `.env.example`, `.gitignore`, `.dockerignore`, `Dockerfile`, `README.md`, `docs/`, `scripts/`, `src/`.
+Root: `package.json` (v0.3.0), `package-lock.json`, `tsconfig.json`, `.npmrc`, `.env.example`, `.gitignore`, `.dockerignore`, `Dockerfile`, `README.md`, `docs/`, `scripts/`, `src/`.
 
 ### src/ (entry + config)
 - `index.ts` boot, health, events, shutdown. `cli.ts` (add/list/pause/resume/extend; imports `./config.js` FIRST so `.env` loads before the store). `doctor.ts` pre-flight (`npm run doctor`). `config.ts` env-only config (no secrets/defaults for numbers/keys). `version.ts` (VERSION from package.json, BUILD from KOYEB_GIT_SHA/GIT_SHA/SOURCE_COMMIT).
@@ -86,7 +86,7 @@ Root: `package.json` (v0.2.0), `package-lock.json`, `tsconfig.json`, `.npmrc`, `
 - Catalog & vendors: `catalog.ts` (Product, statuses `new|approved|queued|posted|soldout|ignored`, media/message indexes, prune), `vendors.ts` (VendorSource), `render.ts` (`rulesFor`, `renderProduct` = customer-facing caption + price under CURRENT settings), `settings.ts` (TenantSettings + DEFAULT_SETTINGS), `groups.ts` (list my groups via `groupFetchAllParticipating`, cached 5 min, member lists dropped), `groupHints.ts` (counters of priced posts per non-source group).
 - Posting: `targets.ts`, `queue.ts` (jobs, meta, per-day stats, sent_index message-id -> product), `publisher.ts` (enqueue, `runOnce`, retries, recovery, `notifyOwner`), `sender.ts` (download-at-post-time, caps, `makeSender`, `classifySendError`, global media gate), `audience.ts` (status audience), `approve.ts`.
 - AI care: `ai.ts` (providers + failover + `throughAiGate`), `aicare.ts` (engine `answerInquiry`), `leads.ts` (leads + AI reply log).
-- Stage 6 (in progress): `stock.ts`, `orders.ts`, `orderChat.ts` (order conversation glue), `reports.ts`, `broadcast.ts`.
+- Stage 6: `stock.ts`, `orders.ts`, `orderChat.ts` (order conversation glue), `reports.ts`, `broadcast.ts`.
 
 ### src/lib/ (pure logic, no WhatsApp/DB; unit-testable)
 `patterns.ts` (phone/url/handle regex), `priceParser.ts`, `pricingEngine.ts` (resalePrice, tiers, rounding, formatMoney, symbolFor), `captionCleaner.ts`, `albumGrouper.ts`, `stockSignals.ts`, `mediaInfo.ts`, `postingPolicy.ts` (warm-up, quiet hours, gaps, canSendNow), `productSearch.ts`, `replyGuard.ts`, `aiPrompt.ts`, `orderFlow.ts` (order conversation state machine), `tierText.ts` (parse/describe markup bands).
@@ -95,10 +95,10 @@ Root: `package.json` (v0.2.0), `package-lock.json`, `tsconfig.json`, `.npmrc`, `
 `menuSession.ts` (numbered USSD-style menus, renderMenu/renderAsk, reply listener), `appUi.ts` (runApp screen engine; nav go/back/stay/replace/exit; askValue/askText/askNumber), `publishScreens.ts`, `aiScreens.ts`, `groupPicker.ts`, `businessScreens.ts` (orders/stock/reports/broadcast/price bands).
 
 ### src/plugins/ (auto-loaded)
-`core.ts` (.ping .help), `admin.ts` (.admin + admin menu), `menu.ts` (.menu dashboard: home, items, vendors, settings, rounding + spreads other screen maps), `ingest.ts` (vendor posts -> items; .source), `publish.ts` (posting; .target .post), `aicare.ts` (AI care; .ai), `business.ts` (🚧 .orders .report; subscribe/STOP; summary + broadcast schedules).
+`core.ts` (.ping .help), `admin.ts` (.admin + admin menu), `menu.ts` (.menu dashboard: home, items, vendors, settings, rounding + spreads other screen maps), `ingest.ts` (vendor posts -> items; .source), `publish.ts` (posting; .target .post), `aicare.ts` (AI care; .ai), `business.ts` (.orders .report; subscribe/STOP; summary + broadcast schedules).
 
 ### scripts/ (tests; run with `node scripts/<file>`; `npm test` runs them in order after building)
-`smoke.mjs` (10 core/store/auth), `smoke2.mjs` (18 router/host/menus), `smoke3.mjs` (16 parsing/ingestion/dashboard/admin), `smoke4.mjs` (17 posting), `smoke5.mjs` (15 extension/AI care), `smoke6.mjs` (7 group picker), `smoke7.mjs` (5 deployment), `smoke8.mjs` (🚧 stage 6 part 1; see KNOWN_ISSUES). NOTE: `package.json` `test` script chains smoke..smoke7 only; smoke8 is NOT yet in `npm test`.
+`smoke.mjs` (10 core/store/auth), `smoke2.mjs` (18 router/host/menus), `smoke3.mjs` (16 parsing/ingestion/dashboard/admin), `smoke4.mjs` (17 posting), `smoke5.mjs` (15 extension/AI care), `smoke6.mjs` (7 group picker), `smoke7.mjs` (5 deployment), `smoke8.mjs` (16: price bands, order flow, titles, stock, orders, assistant takes orders), `smoke9.mjs` (15: subscribe/STOP, broadcast engine, reports/summary, dashboard screens). `npm test` chains all nine (119 checks).
 
 ### docs/
 `DEPLOY.md` (Koyeb + MongoDB Atlas guide; NOTE user actually hosts on Render, see KNOWN_ISSUES), `PILOT.md` (first-customer checklist).
@@ -166,7 +166,7 @@ Private chats only (group -> "message us directly: wa.me/<owner number>"). Steps
 
 ---------------------------------------------------------------------------
 ## 9. Environment variables (see `.env.example`; stage-6 ones marked)
-Storage: MONGO_URL, POSTGRES_URL, MYSQL_URL, DB_URL (SQLite path), ALLOW_FILE_FALLBACK. Core: ADMIN_NUMBER, PORT (8000), PREFIX ('.'), TIMEZONE ('Africa/Lagos'), LOG_LEVEL ('silent'), MENU_DEBUG. Capacity: MAX_SESSIONS (3), SESSION_START_STAGGER_MS (4000), MEM_SOFT_MB (380), MEM_HARD_MB (460), ALLOW_ONLINE_PRESENCE, OFFLINE_REASSERT_MS (60000), COMMAND_COOLDOWN_MS (1000), CATCH_UP_WINDOW_MS (6 h). Vendor posts: ALBUM_QUIET_MS (20000), ALBUM_BURST_MS (8000). Posting: PUBLISH_TICK_MS (5000), MAX_MEDIA_PER_POST (6), MAX_IMAGE_MB (10), MAX_VIDEO_MB (25), STATUS_AUDIENCE_MAX (800). AI: AI_BASE_URL, AI_API_KEY, AI_MODEL, GROQ_API_KEY, GROQ_MODEL, GEMINI_API_KEY, GEMINI_MODEL, AI_MAX_CONCURRENT (2), AI_CUSTOMER_HOURLY_CAP (20), AI_GROUP_PER_10_MIN (6), AI_MAX_MESSAGE_AGE_MIN (30), AI_SETTINGS_CACHE_MS (5000). Stage 6 (NOT yet in .env.example): BROADCAST_GAP_MIN_SEC (30), BROADCAST_GAP_MAX_SEC (90). Build info: KOYEB_GIT_SHA / GIT_SHA / SOURCE_COMMIT. Tests only: DOTENV_CONFIG_PATH, AI_SETTINGS_CACHE_MS.
+Storage: MONGO_URL, POSTGRES_URL, MYSQL_URL, DB_URL (SQLite path), ALLOW_FILE_FALLBACK. Core: ADMIN_NUMBER, PORT (8000), PREFIX ('.'), TIMEZONE ('Africa/Lagos'), LOG_LEVEL ('silent'), MENU_DEBUG. Capacity: MAX_SESSIONS (3), SESSION_START_STAGGER_MS (4000), MEM_SOFT_MB (380), MEM_HARD_MB (460), ALLOW_ONLINE_PRESENCE, OFFLINE_REASSERT_MS (60000), COMMAND_COOLDOWN_MS (1000), CATCH_UP_WINDOW_MS (6 h). Vendor posts: ALBUM_QUIET_MS (20000), ALBUM_BURST_MS (8000). Posting: PUBLISH_TICK_MS (5000), MAX_MEDIA_PER_POST (6), MAX_IMAGE_MB (10), MAX_VIDEO_MB (25), STATUS_AUDIENCE_MAX (800). AI: AI_BASE_URL, AI_API_KEY, AI_MODEL, GROQ_API_KEY, GROQ_MODEL, GEMINI_API_KEY, GEMINI_MODEL, AI_MAX_CONCURRENT (2), AI_CUSTOMER_HOURLY_CAP (20), AI_GROUP_PER_10_MIN (6), AI_MAX_MESSAGE_AGE_MIN (30), AI_SETTINGS_CACHE_MS (5000). Stage 6: BROADCAST_GAP_MIN_SEC (30), BROADCAST_GAP_MAX_SEC (90) (now in .env.example). Build info: KOYEB_GIT_SHA / GIT_SHA / SOURCE_COMMIT. Tests only: DOTENV_CONFIG_PATH, AI_SETTINGS_CACHE_MS.
 
 ---------------------------------------------------------------------------
 ## 10. Deployment architecture

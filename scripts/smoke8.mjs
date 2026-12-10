@@ -13,6 +13,8 @@ Object.assign(process.env, { ADMIN_NUMBER: '2348012345678', COMMAND_COOLDOWN_MS:
 const tt = await import('../dist/lib/tierText.js');
 const pe = await import('../dist/lib/pricingEngine.js');
 const of = await import('../dist/lib/orderFlow.js');
+const { captionTitle } = await import('../dist/lib/productTitle.js');
+const { parsePrices, pickPrimary } = await import('../dist/lib/priceParser.js');
 const { rulesFor, renderProduct } = await import('../dist/core/render.js');
 const stock = await import('../dist/core/stock.js');
 const orders = await import('../dist/core/orders.js');
@@ -93,6 +95,38 @@ ok('price bands: her exact table parses; other ways of writing it; clear errors;
   ok('order conversation (pure): quantity (digits, words, "I want 3"), name (ok = WhatsApp name), address or pickup, summary with total, yes/cancel at any step, stock limit, two unusable answers hand over');
 }
 
+// ═══ B2. item titles never carry a price ═════════════════════════════════════
+{
+  const cases = [['Kenwood electric kettle 8,000', 'Kenwood electric kettle'], ['Kenwood electric kettle ₦9,600', 'Kenwood electric kettle'], ['🔥🔥 Samsung Galaxy A54 128GB - #85,000 🔥', 'Samsung Galaxy A54 128GB'],
+    ['Iphone 13 pro max\n₦450,000', 'Iphone 13 pro max'], ['Price: 8.000\nlaptop table with drawer', 'laptop table with drawer'], ['Ssk50 sandals price: 5k', 'Ssk50 sandals'], ['NEW ARRIVAL!!! Air fryer 4L @ 21,000 only', 'NEW ARRIVAL!!! Air fryer 4L'], ['', 'item'], ['12,000', 'item']];
+  for (const [c, want] of cases) assert.equal(captionTitle(c), want, JSON.stringify(c));
+  assert.equal(captionTitle('x'.repeat(80)).length, 50); assert.equal(captionTitle('abcdefghij', 5), 'abcd…');
+  ok('item titles: prices (vendor or reseller), emoji clutter and “price:” words are stripped; model names and codes stay; always short');
+}
+
+// ═══ B3. real captions from the first pilot (a TV's "4k" and an iPhone priced in millions) ═════════════════
+{
+  const primary = (c) => pickPrimary(parsePrices(c))?.value ?? null;
+  const TV = 'STILL AVAILABLE 🔊🔊🔊\n\nHisense 55 inches Ultra-HD 4k frameless Smart TV, no defect\n\nFixed price: 395k\nOkota Lagos';
+  assert.deepEqual(parsePrices(TV).map((m) => m.value), [395_000], '"4k" next to Ultra-HD is a resolution: only one price is found');
+  assert.equal(primary(TV), 395_000);
+  const IPHONE = '📷 1 photo\niPhone 17 Pro | 256gb | Physical + ESim FU | 89 BH | 652 CC | Cosmic Orange with Box | 1.320M @ Ikeja\n\n08089782988';
+  assert.deepEqual(parsePrices(IPHONE).map((m) => m.value), [1_320_000], '1.320M is 1,320,000; 256gb, 89 BH, 652 CC and the phone number are not prices');
+  const cases = [['iPhone 15 pro max 256gb 1.1M', 1_100_000], ['Toyota Camry 2008 N2.5m', 2_500_000], ['Lexus RX350 2 million naira', 2_000_000], ['Price: 1.2m', 1_200_000], ['Samsung 55 inch UHD Smart TV 4K 280,000', 280_000],
+    ['Phone with 4k video recording 650k', 650_000], ['Projector 4k 85k', 85_000], ['TV 4K 150k', 150_000], ['4k Camera drone ₦450,000', 450_000],
+    ['5M HDMI cable 3,500', 3_500], ['Rope 1.5m long 2,000', 2_000], ['Generator 2m cable 45k', 45_000],       // lengths are not millions
+    ['Sandals 4k', 4_000], ['TV bracket 4k', 4_000], ['Wireless earbuds 5k', 5_000], ['Plain 8k', 8_000]];   // real small prices still work
+  for (const [c, want] of cases) assert.equal(primary(c), want, c);
+  // a price written right after "price" beats an unlabelled one, whatever the order
+  assert.equal(primary('Hisense TV 55 inches 4k 3k\nFixed price: 395k'), 395_000);
+  // end to end: what the customer would see
+  const { renderProduct } = await import('../dist/core/render.js'); const { DEFAULT_SETTINGS } = await import('../dist/core/settings.js'); const st = { ...DEFAULT_SETTINGS, markupPercent: 20, roundingStep: 100, priceTiers: [] };
+  const bare = (rawCaption, cost) => ({ id: 'pilot', vendorChatId: 'V@g.us', vendorName: 'V', sender: '1', createdAt: 0, updatedAt: 0, status: 'posted', media: [], hashes: [], rawCaption, parsed: [], cost, manualPrice: null, needsReview: false, reposts: 0, priceHistory: [], sourceMessageIds: [] });
+  const tv = renderProduct(bare(TV, 395_000), st, null); assert.equal(tv.price, 474_000); assert.ok(!tv.caption.includes('₦4,000') && !tv.caption.includes('395') && tv.caption.includes('Ultra-HD 4k') && tv.caption.includes('Fixed price: ₦474,000'), tv.caption);
+  const ip = renderProduct(bare(IPHONE, 1_320_000), st, null); assert.equal(ip.price, 1_584_000); assert.ok(ip.caption.includes('₦1,584,000') && !ip.caption.includes('1.320M'), ip.caption);
+  ok('pilot captions: a TV’s "4k" is not a price (one price, ₦395k → ₦474k), an iPhone at "1.320M" is ₦1,320,000 (→ ₦1,584,000), lengths like "5M cable" are not millions, small real prices still parse');
+}
+
 // ═══ C. stock and orders ═════════════════════════════════════════════════════
 let tn = 0, pid = 0;
 const mkCtx = () => { const n = ++tn; const sock = fakeSock(`23480300${String(n).padStart(5, '0')}:1@s.whatsapp.net`); const c = new TenantContext({ id: `ord${n}`, number: `23480300${String(n).padStart(5, '0')}`, status: 'active', plan: 't', expiresAt: null, createdAt: 0, sudo: [] }); c.attach(sock); c.markOnline(); return c; };
@@ -119,7 +153,7 @@ const mkProduct = (over = {}) => ({ id: `s${++pid}`, vendorChatId: 'VG@g.us', ve
   await stock.setStock(ctx, last.id, 4); got = await getProduct(ctx, last.id); assert.deepEqual([got.stock, got.status], [4, 'posted']);
   await stock.setStock(ctx, last.id, 0); assert.equal((await getProduct(ctx, last.id)).status, 'soldout');
   await stock.setStock(ctx, last.id, null); got = await getProduct(ctx, last.id); assert.deepEqual([got.stock, got.status], [null, 'posted']);
-  assert.deepEqual((await stock.lowStock(ctx)).map((x) => x.stock), []);
+  assert.deepEqual((await stock.lowStock(ctx)).map((x) => x.stock), [1]);   // item a still holds 1 after the release above
   await stock.setStock(ctx, a.id, 2); assert.deepEqual((await stock.lowStock(ctx)).map((x) => x.stock), [2]);
   ok('stock: reserve / release, tracked items sell out at 0 and come back with stock, untracked items are never limited, a vendor sold-out item can’t be ordered, the last unit goes to exactly one buyer');
 }
@@ -144,3 +178,155 @@ const mkProduct = (over = {}) => ({ id: `s${++pid}`, vendorChatId: 'VG@g.us', ve
   assert.deepEqual((await orders.listOrders(ctx, { status: ['delivered', 'cancelled'] })).map((x) => x.number).sort(), [1001, 1002, 1003]);
   ok('orders: numbered #1001+, totals with delivery fee, a failed line rolls back earlier reservations, paid → delivered, cancel returns stock and puts the item back on sale, delivered is final, cash on delivery');
 }
+
+// ═══ D. the assistant takes orders (core/aicare + core/orderChat + plugins/aicare) ═══════════════════════
+let seq = 0;
+const msg = ({ id, chat, text, from, fromMe = false, ts = Date.now(), extra, pushName = 'Amaka' }) => ({ key: { id: id ?? `M${++seq}`, remoteJid: chat, fromMe, participant: from }, message: extra ?? { conversation: text }, messageTimestamp: Math.floor(ts / 1000), pushName });
+const up = (sock, messages, type = 'notify') => sock.ev.emit('messages.upsert', { messages, type });
+const aiCalls = []; let aiScript = [];
+const fakeAi = { providers: 1, async complete(req) { aiCalls.push(req); const n = aiScript.shift(); if (n instanceof Error) throw n; return n ?? 'Yes, it comes in white as well. 😊'; } };
+aiMod.setAiClient(fakeAi);
+const fakeSessions = { start: async () => ({}), stop: async () => {}, halt: async () => {}, get: () => undefined, list: () => [] };
+let shopN = 0, dpid = 0;
+const dProduct = (over = {}) => ({ id: `d${++dpid}`, vendorChatId: 'VG@g.us', vendorName: 'Shoe Plug', sender: '1', createdAt: Date.now() - dpid, updatedAt: Date.now(), status: 'posted', media: [], hashes: [`DH${dpid}`], rawCaption: 'Kenwood electric kettle 8,000', parsed: [], cost: 8000, manualPrice: null, needsReview: false, reposts: 0, priceHistory: [], sourceMessageIds: [`dm${dpid}`], ...over });
+async function shopD(opts = {}, kettleStock = 5) {
+  const n = ++shopN; const number = `23480400${String(n).padStart(5, '0')}`;
+  const sock = fakeSock(`${number}:1@s.whatsapp.net`);
+  const ctx = new TenantContext({ id: `shopd${n}`, number, status: 'active', plan: 't', expiresAt: null, createdAt: 0, sudo: [] }); ctx.attach(sock); ctx.markOnline();
+  const host = new PluginHost({ sessions: fakeSessions });
+  [corePlugin, menuPlugin, { ...businessPlugin, schedules: [] }, { ...aic.default, schedules: [] }].forEach((p) => host.register(p));
+  host.onSocket(ctx, sock); bs.registerPromptListener(sock);
+  await updateSettings(ctx, { markupPercent: 20, roundingStep: 100, brandName: 'Acme Home', contactLine: 'Order: 0901 111 2222', hoursStart: 0, hoursEnd: 0, shopInfo: 'Delivery within Lagos is ₦2,000. Pay by bank transfer.', aiMode: 'always', aiTakeOrders: true, deliveryFee: 2000, paymentInfo: 'GTBank 0123456789 Acme Home', ...opts });
+  const kettle = dProduct({ stock: kettleStock }); const table = dProduct({ rawCaption: 'laptop table with drawer,8.000', stock: null });
+  await saveProduct(ctx, kettle); await saveProduct(ctx, table);
+  await addVendor(ctx, 'VG@g.us', 'Shoe Plug'); await addTarget(ctx, 'CUST@g.us', 'Buyers');
+  await recordSent(ctx, kettle.id, 'CUST@g.us', ['GMSG1']);
+  const own = `${number}@s.whatsapp.net`;
+  const cust = (k) => `23470500${String(k).padStart(5, '0')}@s.whatsapp.net`;
+  const dm = (k, text, extra = {}) => up(sock, [msg({ chat: cust(k), from: undefined, text, ...extra })]);
+  const run = (now = Date.now() + 5_000, ai = fakeAi) => aic.sweep(ctx, { ai, now, sleep: async () => {} });
+  /** One customer message, then the assistant's turn. Returns the sweep outcomes. */
+  const say = async (k, text, extra) => { dm(k, text, extra); await sleep(60); return run(); };
+  return { n, number, sock, ctx, kettle, table, own, cust, dm, run, say };
+}
+const drafting = (S, k) => oc.hasActiveOrder(S.ctx, S.cust(k), S.cust(k).split('@')[0]);   // drafts are keyed by chat + the customer's bare phone number
+const ownerMsgs = (S) => S.sock.sent.filter((x) => x.jid === S.own).map((x) => x.content.text);
+const custMsgs = (S, k) => S.sock.sent.filter((x) => x.jid === S.cust(k)).map((x) => x.content.text);
+const lastTo = (S, k) => custMsgs(S, k).at(-1) ?? '';
+
+{ // 1–5: the happy path, end to end, no model involved
+  const S = await shopD(); aiCalls.length = 0;
+  let o = await S.say(1, 'I want to buy the kenwood kettle');
+  assert.deepEqual(o.map((x) => x.reason), ['order-started']);
+  assert.equal(lastTo(S, 1), 'Great choice! 🎉 *Kenwood electric kettle* is ₦9,600. (only 5 left)\nHow many would you like? Send a number, or *cancel*.');   // the title carries no price; "(only N left)" shows when 1–5 are in stock
+  o = await S.say(1, '2'); assert.deepEqual(o.map((x) => x.reason), ['order-step']);
+  assert.match(lastTo(S, 1), /^2 × Kenwood electric kettle noted\. What name should I put on the order\? Reply with the name, or \*ok\* to use “Amaka”\./);
+  o = await S.say(1, 'ok'); assert.deepEqual(o.map((x) => x.reason), ['order-step'], '"ok" at the name step means "use my WhatsApp name", it is not skipped as a no-reply');
+  assert.match(lastTo(S, 1), /Delivery fee: ₦2,000\./);
+  o = await S.say(1, '12 Allen Avenue, Ikeja'); assert.deepEqual(o.map((x) => x.reason), ['order-step']);
+  assert.equal(lastTo(S, 1), ['🧾 *Order summary*', '2 × Kenwood electric kettle — ₦19,200', 'Delivery: ₦2,000', '*Total: ₦21,200*', 'Name: Amaka', 'Address: 12 Allen Avenue, Ikeja', '', 'Reply *yes* to confirm, or *cancel*.'].join('\n'));
+  assert.equal(drafting(S, 1), true, 'the draft is alive at the confirm step');
+  assert.equal((await orders.listOrders(S.ctx, {})).length, 0, 'nothing is saved before the customer says yes');
+  o = await S.say(1, 'yes'); assert.deepEqual(o.map((x) => x.reason), ['order-confirmed']); assert.ok(o[0].orderId);
+  assert.match(lastTo(S, 1), /^✅ \*Order #1001 received!\*\n2 × Kenwood electric kettle · Total \*₦21,200\*\./); assert.match(lastTo(S, 1), /💳 Payment details:\nGTBank 0123456789 Acme Home/);
+  const all = await orders.listOrders(S.ctx, {}); assert.equal(all.length, 1);
+  assert.deepEqual([all[0].number, all[0].total, all[0].source, all[0].status, all[0].customerName, all[0].address], [1001, 21200, 'ai', 'pending', 'Amaka', '12 Allen Avenue, Ikeja']);
+  assert.equal((await getProduct(S.ctx, S.kettle.id)).stock, 3, 'stock 5 → 3');
+  const note = ownerMsgs(S).find((t) => t.includes('🛒 *New order #1001*')); assert.ok(note, 'the owner is told privately');
+  assert.match(note, /= \*₦21,200\*/); assert.match(note, /https:\/\/wa\.me\/\d+/);
+  assert.equal((await listLeads(S.ctx)).length, 0, 'a confirmed order is not a lead'); assert.equal(aiCalls.length, 0, 'the order flow never calls the model');
+  assert.equal(drafting(S, 1), false, 'the draft is gone once the order is placed');
+  ok('assistant order flow: item → quantity → name (ok) → address → summary → yes: order #1001 saved (source ai), stock reserved, owner notified with a wa.me link, payment details sent, no lead, no model call');
+}
+
+{ // 6: a question in the middle of an order is answered by the assistant, then the customer is steered back
+  const S = await shopD(); aiCalls.length = 0;
+  await S.say(2, 'I want to buy the kenwood kettle');
+  const o = await S.say(2, 'is it available in white?');
+  assert.deepEqual(o.map((x) => x.reason), ['answered']); assert.equal(aiCalls.length, 1, 'the model answers the side question');
+  assert.equal(lastTo(S, 2), 'Yes, it comes in white as well. 😊\n\n↩️ Still want to order the Kenwood electric kettle? Reply with the quantity (a number), or *cancel*.');
+  assert.equal(drafting(S, 2), true, 'the draft survives the side question');
+  const o2 = await S.say(2, '1'); assert.deepEqual(o2.map((x) => x.reason), ['order-step']); assert.match(lastTo(S, 2), /^1 × Kenwood electric kettle noted\./);
+  ok('assistant order flow: a side question mid-order is answered by the model, followed by a nudge back, and the order carries on');
+}
+{ // 7: cancel
+  const S = await shopD(); await S.say(3, 'I want to buy the kenwood kettle'); await S.say(3, '2');
+  const o = await S.say(3, 'cancel'); assert.deepEqual(o.map((x) => x.reason), ['order-cancelled']); assert.match(lastTo(S, 3), /cancelled that/);
+  assert.equal(drafting(S, 3), false); assert.equal((await orders.listOrders(S.ctx, {})).length, 0); assert.equal((await getProduct(S.ctx, S.kettle.id)).stock, 5, 'nothing was reserved');
+  ok('assistant order flow: "cancel" mid-order clears the draft; no order, no stock taken');
+}
+{ // 8: stock limits, and two customers confirming the LAST unit
+  const S = await shopD({}, 1);
+  await S.say(4, 'I want to buy the kenwood kettle'); assert.match(lastTo(S, 4), /\(only 1 left\)/);
+  await S.say(4, '3'); assert.match(lastTo(S, 4), /only 1 is left/); assert.equal(drafting(S, 4), true);
+  await S.say(4, 'cancel');
+  const A = 5, B = 6;
+  for (const k of [A, B]) await S.say(k, 'I want to buy the kenwood kettle');
+  for (const k of [A, B]) await S.say(k, '1');
+  for (const k of [A, B]) await S.say(k, 'ok');
+  for (const k of [A, B]) await S.say(k, 'Lekki Phase 1');
+  const first = await S.say(A, 'yes'); assert.deepEqual(first.map((x) => x.reason), ['order-confirmed']);
+  const second = await S.say(B, 'yes'); assert.deepEqual([second[0].kind, second[0].reason], ['handoff', 'order-soldout']);
+  assert.match(lastTo(S, B), /just sold out/);
+  assert.equal((await orders.listOrders(S.ctx, {})).length, 1, 'only one order exists');
+  const k = await getProduct(S.ctx, S.kettle.id); assert.deepEqual([k.stock, k.status], [0, 'soldout']);
+  assert.equal(ownerMsgs(S).filter((t) => /is now sold out/.test(t)).length, 1, 'one sold-out notice');
+  assert.equal((await listLeads(S.ctx)).filter((l) => l.kind === 'order').length, 1, 'the customer who lost the race is a lead for the owner');
+  ok('assistant order flow: quantity above stock is refused; two customers confirming the last unit → one order, the other told it just sold out + a lead, one sold-out notice');
+}
+{ // 9: already sold out
+  const S = await shopD(); await saveProduct(S.ctx, { ...S.kettle, status: 'soldout' });
+  const o = await S.say(7, 'I want to buy the kenwood kettle'); assert.deepEqual([o[0].kind, o[0].reason], ['handoff', 'order-soldout']);
+  assert.match(lastTo(S, 7), /sold out right now/); assert.equal(drafting(S, 7), false);
+  assert.deepEqual((await listLeads(S.ctx)).map((l) => l.kind), ['order']);
+  ok('assistant order flow: an item that is already sold out is politely refused and becomes an order lead');
+}
+{ // 10: a public group never gets the wizard
+  const S = await shopD(); aiCalls.length = 0;
+  up(S.sock, [msg({ chat: 'CUST@g.us', from: S.cust(8), text: undefined, extra: { extendedTextMessage: { text: 'I want to buy', contextInfo: { stanzaId: 'GMSG1', remoteJid: 'CUST@g.us' } } } })]); await sleep(60);
+  const o = await S.run(); assert.deepEqual([o[0].kind, o[0].reason], ['handoff', 'order-intent']);
+  const sent = S.sock.sent.filter((x) => x.jid === 'CUST@g.us'); assert.equal(sent.length, 1);
+  assert.equal(sent[0].content.text, `Great choice! 🎉 Please message us directly to place your order: https://wa.me/${S.number}`);
+  assert.equal(oc.hasActiveOrder(S.ctx, 'CUST@g.us', S.cust(8).split('@')[0]), false); assert.equal((await listLeads(S.ctx)).length, 1); assert.equal(aiCalls.length, 0);
+  assert.ok(!sent.some((x) => /name|address|quantity/i.test(x.content.text)), 'no names or addresses are asked for in public');
+  ok('assistant order flow: a customer quoting a post in a group is sent to a private chat (wa.me link), never asked for name/address in public; a lead is created');
+}
+{ // 11: two unusable answers hand over
+  const S = await shopD(); await S.say(9, 'I want to buy the kenwood kettle');
+  let o = await S.say(9, 'banana'); assert.deepEqual(o.map((x) => [x.kind, x.reason]), [['reply', 'order-step']]); assert.equal(drafting(S, 9), true, 'one bad answer: ask again');
+  o = await S.say(9, 'apple'); assert.deepEqual([o[0].kind, o[0].reason], ['handoff', 'order-handoff']);
+  assert.match(lastTo(S, 9), /asked the owner to continue with you personally/); assert.equal(drafting(S, 9), false); assert.deepEqual((await listLeads(S.ctx)).map((l) => l.kind), ['order']);
+  ok('assistant order flow: one unusable answer is asked again, two hand the customer to the owner with a lead');
+}
+{ // 12: the owner types in the chat
+  const S = await shopD(); await S.say(10, 'I want to buy the kenwood kettle'); await S.say(10, '2');
+  assert.equal(drafting(S, 10), true);
+  up(S.sock, [msg({ chat: S.cust(10), fromMe: true, text: 'Hi Amaka, I will take it from here' })]); await sleep(60);
+  assert.equal(drafting(S, 10), false, 'the owner took over: the half-finished order is dropped');
+  const before = custMsgs(S, 10).length; S.dm(10, 'ok'); await sleep(60); await S.run(); assert.equal(custMsgs(S, 10).length, before, 'and the assistant stays quiet in that chat');
+  ok('assistant order flow: when the owner types in the chat, the draft is dropped and the assistant steps back');
+}
+{ // 13: .ai test
+  const S = await shopD(); aiCalls.length = 0;
+  up(S.sock, [msg({ chat: S.own, fromMe: true, text: '.ai test I want to buy the kenwood kettle' })]);
+  await must(() => ownerMsgs(S).some((t) => /\(test\) I would start taking an order for Kenwood electric kettle/.test(t)));
+  assert.match(ownerMsgs(S).at(-1), /Decision: reply/); assert.equal((await orders.listOrders(S.ctx, {})).length, 0); assert.equal((await listLeads(S.ctx)).length, 0); assert.equal(oc.hasActiveOrder(S.ctx, S.own, 'test'), false); assert.equal(aiCalls.length, 0);
+  ok('.ai test: shows that it would start an order, but creates no draft, order or lead');
+}
+{ // 14: "away" mode: the first message waits, later steps are quick
+  const S = await shopD({ aiMode: 'away' });
+  S.dm(11, 'I want to buy the kenwood kettle'); await sleep(60);
+  assert.deepEqual(await S.run(Date.now() + 5_000), [], 'away: the first message waits for the owner');
+  assert.deepEqual((await S.run(Date.now() + 95_000)).map((x) => x.reason), ['order-started']);
+  S.dm(11, '2'); await sleep(60);
+  assert.deepEqual((await S.run(Date.now() + 5_000)).map((x) => x.reason), ['order-step'], 'mid-order answers come within seconds');
+  ok('assistant order flow, away mode: the first message waits for the owner; the following steps are answered within seconds');
+}
+{ // 15: ordering switched off → the owner takes over (the old behaviour)
+  const S = await shopD({ aiTakeOrders: false }); aiCalls.length = 0;
+  const o = await S.say(12, 'I want to buy the kenwood kettle'); assert.deepEqual([o[0].kind, o[0].reason], ['handoff', 'order-intent']); assert.equal(drafting(S, 12), false); assert.equal(aiCalls.length, 0);
+  ok('assistant order flow: with "Take orders" off, an order request is handed to the owner as a lead');
+}
+
+console.log(`\n${passed} stage-6 checks passed`);
+process.exit(0);

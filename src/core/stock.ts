@@ -1,3 +1,4 @@
+import { captionTitle } from '../lib/productTitle.js';
 import { getProduct } from './catalog.js';
 import type { Product } from './catalog.js';
 import type { TenantContext } from './tenantContext.js';
@@ -56,6 +57,6 @@ export async function lowStock(ctx: TenantContext, threshold = 2): Promise<Array
   const all = Object.values(await catalog(ctx).getAll()) as Product[];
   return all
     .filter((p) => p.stock !== null && p.stock !== undefined && p.stock <= threshold && p.status !== 'ignored' && p.status !== 'new')
-    .map((p) => ({ id: p.id, title: (p.rawCaption.split('\n')[0] || 'item').trim().slice(0, 40), stock: p.stock as number }))
+    .map((p) => ({ id: p.id, title: captionTitle(p.rawCaption, 40), stock: p.stock as number }))
     .sort((a, b) => a.stock - b.stock);
 }

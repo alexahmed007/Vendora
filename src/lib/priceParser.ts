@@ -14,13 +14,15 @@ export interface PriceMatch {
   currency: string | null;
   kind: PriceKind;
   confidence: Confidence;
+  /** Written right after a price word ("Price: 395k", "@ 85,000", "= 8k"): a stronger sign than position. */
+  labelled?: boolean;
 }
 
 // currency prefix? number (with thousands commas / decimals) k-suffix? currency-word suffix?
 // "N" must be uppercase and not part of a word; horizontal whitespace only (never crosses lines).
 const NUMBER_RE = () =>
   new RegExp(
-    String.raw`(?<![\p{L}\d/])(?:(?<cur>GH₵|NGN|GHS|USD|₦|₵|\$|£|€|#|N)[ \t]?)?(?<int>\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+(?!\d)|\d+)(?<dec>\.\d+)?(?<k>[kK](?![\p{L}\d]))?(?:[ \t]?(?<cursuf>naira|ngn|usd|dollars?|cedis?|ghs)\b)?`,
+    String.raw`(?<![\p{L}\d/])(?:(?<cur>GH₵|NGN|GHS|USD|₦|₵|\$|£|€|#|N)[ \t]?)?(?<int>\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+(?!\d)|\d+)(?<dec>\.\d+)?(?:(?<k>[kK](?![\p{L}\d]))|(?<mil>(?:[ \t]?[mM](?:illion|il)|[mM])(?![\p{L}\d])))?(?:[ \t]?(?<cursuf>naira|ngn|usd|dollars?|cedis?|ghs)\b)?`,
     'gu',
   );
 
@@ -30,6 +32,13 @@ const UNIT_AFTER =
   /^[ \t]?(pcs?|pieces?|pairs?|yards?|yds?|inch(?:es)?|cm|mm|m|kg|g|gm|ml|l|ltrs?|litres?|liters?|gb|tb|mb|mah|ram|rom|watts?|w|v|volts?|hz|%|x|dozens?|packs?|sets?|cartons?|bundles?|rolls?|sizes?|colou?rs?|days?|hrs?|hours?|months?|years?|yrs?|am|pm|st|nd|rd|th)\b/i;
 const LINE_TAIL = /^[\s.,!;:)\]\-–_*~🔥💰👍✅😍]*$/u;
 const PRE_EXCLUDE = /(?:size|sizes|sz|qty|quantity|no|nos|number|code|ref|model|lot|batch|age|pack of|set of|x)[ \t]*[:.\-]?[ \t]*$/i;
+
+// "4k" / "8k" / "2k" on a TV or camera listing is a screen resolution, not ₦4,000.
+const RES_BEFORE = /(?:ultra[ \t-]?hd|uhd|fhd|qhd|hdr|hd|resolution|inch(?:es)?|oled|qled|smart|full|android)[ \t,.-]*$/i;
+const RES_AFTER = /^[ \t,.-]*(?:uhd|hd|hdr|tv|television|resolution|ultra|smart|frameless|oled|qled|led|display|screen|monitor|projector|video|videos|camera|recording|fps|android|gaming|ready)\b/i;
+// "TV 4K 150k": a bare 4k on a TV/camera line is a resolution when a bigger price is also written; a lone "TV bracket 4k" stays a price.
+const TECH_LINE = /\b(tv|television|projector|monitor|camera|drone|display|screen|console)\b/i;
+const LABELLED = /(?:\b(?:price|prize|cost|selling|sell|sells|now|only|at)|[@=:–—])[ \t]*$/iu;
 
 const OLD_RE = /\b(was|old\s*price|before|formerly|initial|previous|slashed)\b/i;
 const WHOLESALE_RE = /\b(whole\s?sale|bulk|dealer|trade|supplier|vendor|cost)\b/i;
@@ -45,6 +54,7 @@ const NAIRA_MARKS = new Set(['#', 'N']);
 export function parsePrices(text: string): PriceMatch[] {
   const phones = phoneSpans(text);
   const out: PriceMatch[] = [];
+  const maybeResolution = new Set<PriceMatch>();
   const prevEndByLine = new Map<number, number>();
 
   for (const m of text.matchAll(NUMBER_RE())) {
@@ -57,10 +67,11 @@ export function parsePrices(text: string): PriceMatch[] {
     const grouped = /[,.]/.test(g.int);
     const intPart = g.int.replace(/[,.]/g, '');
     if (intPart.length > 1 && intPart.startsWith('0') && !g.cur) continue; // 0803..., not a price
-    const hasMarker = Boolean(g.cur || g.k || g.cursuf);
+    const hasMarker = Boolean(g.cur || g.k || g.mil || g.cursuf);
     if (!hasMarker && intPart.length >= 9) continue; // too long to be a bare price
 
-    let value = Number(intPart + (g.dec ?? ''));
+    // "1.320M" is one million three hundred and twenty thousand: with an M the dots are decimals, not thousands.
+    let value = g.mil ? Number(g.int.replace(/,/g, '') + (g.dec ?? '')) * 1_000_000 : Number(intPart + (g.dec ?? ''));
     if (g.k) value *= 1000;
     if (!Number.isFinite(value) || value <= 0) continue;
     if (g.cur && NAIRA_MARKS.has(g.cur) && !g.k && value < 100) continue; // "#1 seller", "N5"
@@ -70,6 +81,18 @@ export function parsePrices(text: string): PriceMatch[] {
     const lineEnd = nl === -1 ? text.length : nl;
     const before = text.slice(lineStart, start);
     const after = text.slice(end, Math.min(lineEnd, end + 24));
+
+    // A million needs proof it is money, because "5M HDMI cable" and "1.5m rope" are lengths.
+    if (g.mil && !g.cur && !g.cursuf) {
+      const word = /^\s*m(il|illion)$/i.test(g.mil);
+      const decimal = Boolean(g.dec) || g.int.includes('.');
+      const priceWord = PRICE_WORDS.test(before) || PRICE_WORDS.test(after.slice(0, 12));
+      if (!(word || priceWord || (decimal && g.mil === 'M'))) continue;
+    }
+    // A screen resolution, not a price.
+    const resolutionShape = Boolean(g.k) && !g.cur && !g.dec && ['2', '4', '8'].includes(intPart) && !/[:=@]\s*$/.test(before);
+    if (resolutionShape && (RES_BEFORE.test(before) || RES_AFTER.test(text.slice(end, lineEnd)))) continue;
+    const techLine = TECH_LINE.test(text.slice(lineStart, lineEnd));
 
     let confidence: Confidence;
     if (hasMarker) {
@@ -107,9 +130,11 @@ export function parsePrices(text: string): PriceMatch[] {
     else if (RETAIL_RE.test(label) || RETAIL_RE.test(tail)) kind = 'retail';
 
     prevEndByLine.set(lineStart, end);
-    out.push({ value, start, end, raw: m[0], currency: g.cur ?? (g.cursuf ? g.cursuf : null), kind, confidence });
+    const match: PriceMatch = { value, start, end, raw: m[0], currency: g.cur ?? (g.cursuf ? g.cursuf : null), kind, confidence, labelled: LABELLED.test(before) };
+    if (resolutionShape && techLine) maybeResolution.add(match);
+    out.push(match);
   }
-  return out;
+  return out.filter((m) => !(maybeResolution.has(m) && out.some((o) => o !== m && !maybeResolution.has(o) && o.value > m.value)));
 }
 
 const KIND_RANK: Record<PriceKind, number> = { wholesale: 0, unspecified: 1, retail: 2, old: 9 };
@@ -120,6 +145,6 @@ export function pickPrimary(matches: PriceMatch[]): PriceMatch | null {
   const candidates = matches.filter((m) => m.kind !== 'old');
   if (!candidates.length) return null;
   return [...candidates].sort(
-    (a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || CONF_RANK[a.confidence] - CONF_RANK[b.confidence] || a.start - b.start,
+    (a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || CONF_RANK[a.confidence] - CONF_RANK[b.confidence] || Number(Boolean(b.labelled)) - Number(Boolean(a.labelled)) || a.start - b.start,
   )[0];
 }
