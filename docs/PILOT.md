@@ -41,6 +41,11 @@ Stages 3 to 5 have only been tested with simulated messages. Expect surprises, a
 5. `.report`, and wait for the evening summary.
 6. Broadcast: turn it ON, friend sends "subscribe", then "STOP". Then re-subscribe and send a tiny test broadcast to 1–2 friends only.
 
+## Checks added after the first round
+- With the assistant ON, have a friend message "Good morning" / "call me": nothing should come back and no lead should appear. Then "how much is the kettle?": it should answer.
+- AI customer care → last option *Answers* switches between shop-only and everyone.
+- A trial that has ended must show "expired" within 2 minutes and Start/Restart must refuse it until you Extend.
+
 ## What to send me
 - The `[boot]` line and any `[fatal]`, `[halted]`, `ai reply blocked`, or `post failed` lines from the logs.
 - Screenshots of anything wrong, and the vendor caption that was parsed wrongly (change the digits if you prefer).

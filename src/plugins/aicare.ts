@@ -34,6 +34,9 @@ interface Pending {
   dueAt: number;
 }
 
+/** A private chat with a person: a phone-number JID or a LID. */
+const isPersonChat = (chatId: string): boolean => /@(?:s\.whatsapp\.net|lid)$/.test(chatId);
+
 const HOUR = 3_600_000;
 const pendings = new WeakMap<TenantContext, Map<string, Pending>>();
 const ownerActive = new WeakMap<TenantContext, TtlCache<number>>();   // chat -> when the owner last typed there
@@ -168,6 +171,8 @@ export default definePlugin({
       if (!(await getTarget(ctx, m.chatId))?.enabled) return;
       kind = 'group';
       productId = sent.productId;
+    } else if (!isPersonChat(m.chatId)) {
+      return; // Channels (@newsletter), broadcast lists and the like are not customers
     } else if (m.quotedChat === 'status@broadcast' && m.quotedId) {
       if (!s.aiReplyToStatus) return;
       productId = (await findSent(ctx, m.quotedId))?.productId ?? null;

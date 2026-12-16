@@ -328,5 +328,47 @@ const lastTo = (S, k) => custMsgs(S, k).at(-1) ?? '';
   ok('assistant order flow: with "Take orders" off, an order request is handed to the owner as a lead');
 }
 
+{ // 16: who the assistant talks to (a personal number is also a shop number)
+  const S = await shopD(); aiCalls.length = 0; let k = 20;
+  const sentTo = (jid) => S.sock.sent.filter((x) => x.jid === jid).length;
+  // (a) Channels and broadcast lists are not customers, whatever they say
+  for (const chat of ['120363181805285218@newsletter', '2348012345678@broadcast']) {
+    up(S.sock, [msg({ chat, from: undefined, text: 'how much is the kettle? In the blue corner at Selhurst Park' })]); await sleep(60);
+    assert.deepEqual(await S.run(), [], `${chat}: not a person, nothing is answered or queued`); assert.equal(sentTo(chat), 0);
+  }
+  assert.equal((await listLeads(S.ctx)).length, 0); assert.equal(aiCalls.length, 0);
+  // (b) friends and family (and anything not about the shop) are left alone: no reply, no lead, no notice, no model call
+  const personal = ['Tried calling you back but it’s not connecting', 'Good morning dear', 'Ah', '🌝🌝', 'call me when you are free', 'Did you eat?', 'Where are you?', 'I need you to send me the money', 'Hello', 'are you coming tonight'];
+  const before = S.sock.sent.length;
+  for (const t of personal) { const o = await S.say(++k, t); assert.ok(o.every((x) => x.kind === 'skip'), `${t}: ${JSON.stringify(o)}`); }
+  assert.equal(S.sock.sent.length, before, 'nothing at all was sent'); assert.equal((await listLeads(S.ctx)).length, 0); assert.equal(aiCalls.length, 0);
+  // (c) real customers are answered
+  const shop = ['how much is the kettle?', 'is it still available', 'do you deliver to Ikeja?', 'una get iphone 13', 'wetin be the price', 'I saw your post', 'is it original', 'last price?', 'what is your location'];
+  for (const t of shop) { const o = await S.say(++k, t); assert.ok(o.length === 1 && o[0].kind !== 'skip', `${t}: ${JSON.stringify(o)}`); }
+  const o2 = await S.say(++k, 'Hello, can I speak to the owner'); assert.equal(o2[0].reason, 'asked-for-human');
+  // (d) a LID chat is a person too
+  const lid = '189733220851837@lid'; up(S.sock, [msg({ chat: lid, from: undefined, text: 'how much is the kettle?' })]); await sleep(60); const ol = await S.run(); assert.deepEqual(ol.map((x) => x.reason), ['answered']); assert.equal(sentTo(lid), 1);
+  // (e) once a conversation is under way, follow-ups with no shop words are continued; a photo mid-conversation goes to you
+  const c1 = ++k; await S.say(c1, 'how much is the kettle?'); const f = await S.say(c1, 'ok send me the details'); assert.ok(f.length === 1 && f[0].kind !== 'skip', JSON.stringify(f));
+  const c2 = ++k; await S.say(c2, 'how much is the kettle?'); S.dm(c2, '', { extra: { imageMessage: { mimetype: 'image/jpeg' } } }); await sleep(60); const m2 = await S.run(); assert.equal(m2[0].reason, 'media');
+  // (f) a bare photo as the very first message from a stranger is ignored (it could be a friend's); "everyone" mode answers it
+  const c3 = ++k; S.dm(c3, '', { extra: { imageMessage: { mimetype: 'image/jpeg' } } }); await sleep(60); assert.deepEqual((await S.run()).map((x) => [x.kind, x.reason]), [['skip', 'not-shop-related']]);
+  // (g) the owner's switch: "Everyone"
+  await updateSettings(S.ctx, { aiAudience: 'everyone' }); const ev = await S.say(++k, 'Good morning dear'); assert.ok(ev.length === 1 && ev[0].kind !== 'skip', 'everyone mode answers it as before');
+  await updateSettings(S.ctx, { aiAudience: 'shop' });
+  // (h) .ai test explains the decision
+  up(S.sock, [msg({ chat: S.own, fromMe: true, text: '.ai test Good morning dear' })]); await must(() => ownerMsgs(S).some((t) => /Decision: skip/.test(t))); assert.match(ownerMsgs(S).at(-1), /\(no reply: not-shop-related\)/);
+  ok('who the assistant talks to: Channels/broadcast lists are never customers; personal messages (calling back, good morning, "where are you") get no reply, lead or notice; shop questions, pidgin and LID chats are answered; follow-ups continue; a first bare photo is ignored; "Everyone" restores the old behaviour; .ai test explains');
+}
+{ // 17: the AI screen toggle
+  const S = await shopD(); assert.equal((await getSettings(S.ctx)).aiAudience, 'shop', 'the default protects personal chats');
+  S.say2 = (t) => up(S.sock, [msg({ chat: S.own, fromMe: true, text: t })]);
+  S.say2('.menu'); await must(() => /Acme Home/.test(ownerMsgs(S).at(-1) ?? ''));
+  const pick = async (re, expect) => { const hit = [...ownerMsgs(S).at(-1).matchAll(/^((?:[0-9]\uFE0F?\u20E3)+)  \*(.+)\*$/gmu)].map((x) => [Number([...x[1].matchAll(/([0-9])\uFE0F?\u20E3/gu)].map((d) => d[1]).join('')), x[2]]).find(([, l]) => re.test(l)); assert.ok(hit, String(re)); const n = ownerMsgs(S).length; S.say2(String(hit[0])); await must(() => ownerMsgs(S).length > n && expect.test(ownerMsgs(S).at(-1))); };
+  await pick(/AI customer care/, /Answers: private chats about your shop/); await pick(/Answers: Shop questions only/, /answer anyone who writes to you/);
+  assert.equal((await getSettings(S.ctx)).aiAudience, 'everyone'); await pick(/Answers: Everyone/, /only with people asking about your shop/); assert.equal((await getSettings(S.ctx)).aiAudience, 'shop');
+  ok('AI customer care screen: "Answers: Shop questions only / Everyone" toggles the setting');
+}
+
 console.log(`\n${passed} stage-6 checks passed`);
 process.exit(0);

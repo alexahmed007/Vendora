@@ -20,7 +20,7 @@ export async function buildIncoming(ctx, sock, services, raw, isCatchUp) {
     const content = normalizeMessageContent(raw.message);
     if (!content)
         return null;
-    const type = getContentType(content) ?? '';
+    const type = String(getContentType(content) ?? ''); // String(): newer Baileys typings widen the key type to string | number | symbol
     if (type === 'protocolMessage' || type === 'senderKeyDistributionMessage')
         return null;
     const chatId = key.remoteJid;

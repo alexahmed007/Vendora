@@ -94,3 +94,4 @@ setInterval(() => void sessions.enforcePlans(), config.planSweepMs).unref();
 
 await ensureControlTenant();
 await sessions.startAll();
+await sessions.enforcePlans().catch((err) => console.error('[sessions] first plan check failed:', (err as Error).message)); // don't wait for the first timer tick

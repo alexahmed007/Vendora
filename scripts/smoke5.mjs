@@ -242,8 +242,10 @@ const toCust = (S, k) => S.sock.sent.filter((x) => x.jid === S.cust(k));
   const notice = owners(S).at(-1).content.text; assert.match(notice, /\*Amaka\* wants to order/); assert.match(notice, /Item: Kenwood electric kettle/); assert.match(notice, /https:\/\/wa\.me\/2347020000011/);
   o = await go(12, 'abeg last price for the kettle?'); assert.equal(o[0].reason, 'bargain'); assert.match(toCust(S, 12)[0].content.text, /check with the owner about the price/);
   o = await go(13, 'I want to speak to the owner'); assert.equal(o[0].reason, 'asked-for-human');
+  await updateSettings(S.ctx, { aiAudience: 'everyone' });   // (shop-only mode ignores a bare photo from a stranger: see smoke8)
   S.dm(14, '', { extra: { imageMessage: { mimetype: 'image/jpeg' } } }); await sleep(60); o = await S.run(Date.now() + 95_000);
   assert.equal(o[0].reason, 'media'); assert.match(toCust(S, 14)[0].content.text, /passed this to the owner/);
+  await updateSettings(S.ctx, { aiAudience: 'shop' });
   assert.equal(aiCalls.length, 0, 'orders, bargains, complaints and photos never reach the model');
   aiScript = ['It’s ₦7,000 only for you my friend'];
   o = await go(15, 'how much is the kenwood kettle?'); assert.equal(o[0].reason, 'guard:price'); assert.match(toCust(S, 15)[0].content.text, /confirm that with the owner/);

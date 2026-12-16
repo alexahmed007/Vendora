@@ -1,6 +1,6 @@
 {
   "name": "reseller-bot",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Multi-tenant WhatsApp bot for wholesale resellers",
   "type": "module",
   "main": "dist/index.js",

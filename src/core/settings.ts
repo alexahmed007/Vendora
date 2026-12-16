@@ -52,6 +52,9 @@ export interface TenantSettings {
   /** Extra tone notes, e.g. "Use light Pidgin when the customer does." */
   aiInstructions: string;
 
+  /** Who the assistant starts a conversation with in private chats: 'shop' = only people asking about the shop (an item, a price, delivery...), 'everyone' = anyone who writes. */
+  aiAudience: 'shop' | 'everyone';
+
   // ── orders ──
   /** Let the assistant take orders in private chats (quantity, name, address, confirmation). */
   aiTakeOrders: boolean;
@@ -96,6 +99,7 @@ export const DEFAULT_SETTINGS: TenantSettings = {
   hoursEnd: 21,
   shopInfo: '',
   aiInstructions: '',
+  aiAudience: 'shop',
   aiTakeOrders: true,
   deliveryFee: 0,
   paymentInfo: '',

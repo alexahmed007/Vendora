@@ -80,6 +80,8 @@ Home menu: 1 Items · 2 Orders · 3 Posting · 4 AI customer care · 5 Vendor gr
 - **Stock** (Shop tools → Stock): set a count per item; reaching 0 marks it sold out by itself and more stock puts it back on sale; untracked items are never limited.
 - **Reports** (Shop tools → Reports, or `.report [today|week]`) and an **evening summary** after the hour you choose (once a day, only if something happened or orders are still open).
 - **Broadcast list** (Shop tools → Broadcast list): off by default. Only customers who reply "subscribe" are on it; "STOP" always works; messages go out one at a time, slowly (30–90 s apart, `BROADCAST_GAP_MIN_SEC/MAX_SEC`), under a daily cap with the same warm-up, quiet hours and kill switch as posting, each ending with the unsubscribe line.
+- **Who the assistant answers** (AI customer care → *Answers*, last option): *Shop questions only* (default) or *Everyone*. In shop-only mode a new private chat is answered only if it is about the shop (names one of your items, or uses shop words like price / how much / available / deliver / order / warranty / "una get…"); "Hello", "Good morning dear", "Tried calling you back" and a first bare photo or voice note are ignored with no reply and no lead. Once a real conversation is under way, follow-ups work as normal. WhatsApp Channels and broadcast lists are never treated as customers. `.ai pause` / `.ai resume` typed in a chat still mutes or unmutes that one chat.
+- **Plans:** an expired trial/plan is never started or revived by Start/Restart (extend it first), is stopped by a check every 2 minutes (and right after boot), and is stopped if it reconnects after its end date.
 - Item names shown to customers and in orders/digests never contain a price (neither the vendor's nor yours).
 
 ## Layout
@@ -126,8 +128,8 @@ Home menu: 1 Items · 2 Orders · 3 Posting · 4 AI customer care · 5 Vendor gr
 
 ## Tests
     npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
-                # 7 group-picker, 5 deployment, 17 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
-                # 16 stage-6 part 2 (subscribe/STOP, first-connection welcome, broadcast engine, reports, summary, every new dashboard screen) = 121 checks.
+                # 7 group-picker, 5 deployment, 19 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
+                # 17 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen) = 124 checks.
                 # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)

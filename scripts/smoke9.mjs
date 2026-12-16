@@ -233,6 +233,40 @@ async function seededShop() {
   ok('first connection: the customer is welcomed in their own chat and the admin is told, exactly once (not on reconnects or restarts); the admin’s own number is skipped');
 }
 
+// ═══ C3. a plan that has ended stays ended ══════════════════════════════════════════════════════════════
+{
+  const { SessionManager } = await import('../dist/core/sessionManager.js');
+  const adminPlugin = (await import('../dist/plugins/admin.js')).default;
+  const { createTenant, getTenant, patchTenant } = await import('../dist/store/tenants.js');
+  const sm = new SessionManager(); sm.connect = async (rt) => { rt.ctx.markOnline?.(); };            // the real manager, no network
+  const mkT = async (id, num, expiresAt, status = 'active') => { await createTenant({ id, number: num, expiresAt }); await patchTenant(id, { status }); return getTenant(id); };
+  // 1. a trial that ended is never started, whoever asks
+  const old = await mkT('old1', '2348022222222', Date.now() - 3 * DAY);
+  assert.equal(await sm.start(old), undefined); assert.equal((await getTenant('old1')).status, 'expired'); assert.equal(sm.list().length, 0);
+  // 2. the admin's Start / Restart do not revive it; Extend does
+  const ctl = new TenantContext({ id: 'control', number: process.env.ADMIN_NUMBER, status: 'active', plan: 't', expiresAt: null, createdAt: 0, sudo: [] }); const csock = fakeSock(`${process.env.ADMIN_NUMBER}:1@s.whatsapp.net`); ctl.attach(csock); ctl.markOnline();
+  const host = new PluginHost({ sessions: sm }); [corePlugin, adminPlugin, menuPlugin].forEach((p2) => host.register(p2)); host.onSocket(ctl, csock); bs.registerPromptListener(csock);
+  const adminSay = async (t, expect) => { const n = csock.sent.length; csock.ev.emit('messages.upsert', { messages: [msg({ chat: `${process.env.ADMIN_NUMBER}@s.whatsapp.net`, fromMe: true, text: t })], type: 'notify' }); await must(() => csock.sent.length > n && expect.test(csock.sent.at(-1).content.text)); await sleep(1100); };
+  await adminSay('.admin resume old1', /plan ended on \d{4}-\d{2}-\d{2}\. Extend it first/); assert.equal(sm.list().length, 0); assert.equal((await getTenant('old1')).status, 'expired');
+  await adminSay('.admin restart old1', /plan ended on/); assert.equal(sm.list().length, 0);
+  await adminSay('.admin extend old1 7', /Extended by 7 days/); assert.deepEqual(sm.list().map((c) => c.id), ['old1']); assert.equal((await getTenant('old1')).status, 'active'); assert.ok((await getTenant('old1')).expiresAt > Date.now());
+  // 3. a running session whose date passes is stopped by the sweep, and one broken record can't stop the sweep reaching the others
+  sm.runtimes.set('broken', { ctx: { id: 'broken', get tenant() { throw new Error('boom'); }, log: { warn() {}, error() {}, info() {} } }, stopping: false });
+  const run = await mkT('run1', '2348033333333', Date.now() + DAY); await sm.start(run); assert.ok(sm.list().some((c) => c.id === 'run1'));
+  await patchTenant('run1', { expiresAt: Date.now() - 1_000 }); await sm.enforcePlans(); sm.runtimes.delete('broken');
+  assert.ok(!sm.list().some((c) => c.id === 'run1'), 'stopped by the sweep'); assert.equal((await getTenant('run1')).status, 'expired');
+  // 4. a session that reconnects after its end date goes no further: no "online", no welcome
+  const online = [], linked2 = []; sm.on('online', (c) => online.push(c.id)); sm.on('linked', (c) => linked2.push(c.id));
+  const re = await mkT('re1', '2348044444444', Date.now() + DAY); const rctx = new TenantContext(re); const rs = fakeSock(`${re.number}:1@s.whatsapp.net`); rctx.attach(rs);
+  const rrt = { ctx: rctx, retries: 0, connecting: false, stopping: false, pairRequested: false, pairAttempts: 0 }; sm.runtimes.set('re1', rrt);
+  await patchTenant('re1', { expiresAt: Date.now() - 1_000 }); await sm.onConnection(rrt, rs, { connection: 'open' });
+  assert.ok(!sm.runtimes.has('re1')); assert.equal((await getTenant('re1')).status, 'expired'); assert.deepEqual([online, linked2], [[], []]);
+  // 5. a customer extended while running keeps running (the live copy learns the new date)
+  const ext = await mkT('ext1', '2348055555555', Date.now() + 60_000); await sm.start(ext); await adminSay('.admin extend ext1 30', /Extended by 30 days/);
+  assert.ok(sm.list().find((c) => c.id === 'ext1').tenant.expiresAt > Date.now() + 20 * DAY); await sm.enforcePlans(); assert.ok(sm.list().some((c) => c.id === 'ext1'));
+  ok('expired plans: never started, never revived by Start/Restart (the admin is told to extend), stopped by the sweep even past a broken record, stopped on reconnect, and an extension takes effect at once');
+}
+
 // ═══ D. the dashboard screens, driven through the real numbered menus ═══════
 const optionsOf = (t) => [...t.matchAll(/^((?:[0-9]\uFE0F?\u20E3)+)  \*(.+)\*$/gmu)].map((m) => [Number([...m[1].matchAll(/([0-9])\uFE0F?\u20E3/gu)].map((x) => x[1]).join('')), m[2]]);
 const lastOwn = (S) => toOwner(S).at(-1) ?? '';

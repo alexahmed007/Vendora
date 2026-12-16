@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { buildMessages, buildSystemPrompt } from '../lib/aiPrompt.js';
 import { parsePrices } from '../lib/priceParser.js';
+import { captionTitle } from '../lib/productTitle.js';
 import { formatMoney } from '../lib/pricingEngine.js';
 import { inQuietHours, localParts } from '../lib/postingPolicy.js';
 import { searchProducts } from '../lib/productSearch.js';
@@ -23,7 +24,7 @@ export const MESSAGES = {
     order: (title) => `Great choice! 🎉 I’ve let the owner know you’d like ${title ? `the ${title}` : 'this'}. They’ll confirm availability and payment details with you shortly.`,
 };
 const VISIBLE = new Set(['posted', 'queued', 'approved', 'soldout']);
-const titleOf = (caption) => (caption.split('\n').find((l) => l.trim()) ?? 'item').trim().slice(0, 60);
+const titleOf = (caption) => captionTitle(caption, 60);
 const memories = new WeakMap();
 const memoryOf = (ctx, chatId) => {
     let cache = memories.get(ctx);

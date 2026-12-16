@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { buildMessages, buildSystemPrompt, type ProductFacts, type Turn } from '../lib/aiPrompt.js';
 import { parsePrices } from '../lib/priceParser.js';
 import { captionTitle } from '../lib/productTitle.js';
+import { looksLikeShopTalk } from '../lib/shopTalk.js';
 import { formatMoney } from '../lib/pricingEngine.js';
 import { inQuietHours, localParts } from '../lib/postingPolicy.js';
 import { searchProducts } from '../lib/productSearch.js';
@@ -136,13 +137,21 @@ export async function answerInquiry(ctx: TenantContext, q: Inquiry, deps: Answer
   // Which item is this about?
   let focus: Product | null = q.productId ? (all.find((p) => p.id === q.productId) ?? null) : null;
   let candidates: Product[] = [];
+  let topScore = 0;
   if (!focus && text) {
     const hits = searchProducts(text, all.map((p) => ({ id: p.id, text: p.rawCaption, createdAt: p.createdAt })));
+    topScore = hits[0]?.score ?? 0;
     candidates = hits.map((h) => all.find((p) => p.id === h.item.id)!);
     if (hits.length === 1 || (hits.length > 1 && hits[0].score - hits[1].score >= 0.25)) { focus = candidates[0]; candidates = []; }
     else if (hits.length === 0 && mem.productId) focus = all.find((p) => p.id === mem.productId) ?? null; // "and the blue one?"
   }
   const shown = focus ? [focus] : candidates;
+
+  // The owner's own number is also their personal number: don't start a conversation with someone who isn't asking about the shop.
+  // A real conversation already under way (the assistant has spoken, or an order is open) is always continued.
+  if (q.channel === 'dm' && settings.aiAudience === 'shop' && !inOrder && mem.history.length === 0 && !q.productId && topScore < 0.5 && !looksLikeShopTalk(text)) {
+    return { kind: 'skip', reason: 'not-shop-related' };
+  }
 
   const vendors = await listVendors(ctx);
   const facts: ProductFacts[] = [];

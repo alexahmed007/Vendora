@@ -23,6 +23,9 @@ const registry = createStore('core').table!('tenants');
 
 export const digits = (value: string): string => (value || '').replace(/\D/g, '');
 
+/** The paid/trial period is over (never true for a plan with no end date). */
+export const planEnded = (t: Pick<TenantRecord, 'expiresAt'>, now = Date.now()): boolean => t.expiresAt !== null && t.expiresAt <= now;
+
 export function isRunnable(t: TenantRecord, now = Date.now()): boolean {
   if (t.status !== 'active' && t.status !== 'pending') return false;
   return t.expiresAt === null || t.expiresAt > now;

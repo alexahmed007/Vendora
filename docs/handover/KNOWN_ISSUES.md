@@ -3,6 +3,9 @@
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
 
 **New since then (found in the final pass):**
+- **KI-24** Expiry incident of 2026-12-12→15 (trial still online) root cause unconfirmed, see CURRENT_PROJECT_STATUS.md; hardened in 0.3.2.
+- **KI-25** The shop-only filter is a word list (`lib/shopTalk.ts`) plus item search, not understanding: a real customer whose FIRST message has no shop word and names no item ("Hello", a bare photo, "send details") is ignored until they say something shop-like. The bot cannot tell saved contacts from strangers (Baileys gives no reliable contact list). Possible later: owner-managed "always answer / never answer" numbers.
+- **KI-26** Menu number references in older docs (e.g. "AI screen option 10 = Take orders") are unchanged; the new *Answers* toggle is option 11.
 - **KI-23** The price parser is heuristic. The first pilot found two real misses (resolution "4k", million suffix; both fixed). Expect more with real vendor captions (other abbreviations, "1.3M" written as "1,3M", prices in words). Ask the user to send any caption that came out wrong and add it to smoke8 section B3.
 - **KI-21** Render build failure (TS2322 in message.ts) root cause unconfirmed, see CURRENT_PROJECT_STATUS.md. If it recurs after the user deploys 0.3.0 with `npm ci && npm run build`, ask for the full log including the install step.
 - **KI-22** Baileys 7.2.0 is unverified on real WhatsApp (pairing code, session restore from the database, receiving group/DM messages, sending photos without a thumbnail library).
