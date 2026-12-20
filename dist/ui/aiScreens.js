@@ -23,7 +23,7 @@ export const aiScreens = {
                 title: 'AI customer care',
                 text: [
                     `Assistant: ${MODE_LABEL[s.aiMode]}`,
-                    `Answers: DMs${s.aiReplyInGroups ? ' · replies to your posts in groups' : ''}${s.aiReplyToStatus ? ' · replies to your status' : ''}`,
+                    `Answers: ${s.aiAudience === 'everyone' ? 'every private chat' : 'private chats about your shop'}${s.aiReplyInGroups ? ' · replies to your posts in groups' : ''}${s.aiReplyToStatus ? ' · replies to your status' : ''}`,
                     `Today: ${today} of ${s.aiDailyCap} replies · open leads: ${leads.length}`,
                     providers ? '' : '⚠️ No AI provider is set up on this server yet, so it can’t answer. Ask your admin to add an AI key.',
                     'It only uses your items and your Shop info, never guesses a price, and hands orders, discounts and complaints to you.',
@@ -39,6 +39,7 @@ export const aiScreens = {
                     { label: '📜 Recent replies', value: 'log', description: 'What it said, so you can check' },
                     { label: '🧪 Test it', value: 'test', description: 'Ask it a question as a customer would' },
                     { label: `🛒 Take orders: ${s.aiTakeOrders ? 'ON' : 'OFF'}`, value: 'orders', description: 'Asks quantity, name and address in private chats' },
+                    { label: `👂 Answers: ${s.aiAudience === 'everyone' ? 'Everyone' : 'Shop questions only'}`, value: 'audience', description: s.aiAudience === 'everyone' ? 'Even friends and family who write to you' : 'Ignores chats that aren’t about your items' },
                 ],
             };
         },
@@ -52,6 +53,9 @@ export const aiScreens = {
                 case 'status':
                     await updateSettings(app.ctx, { aiReplyToStatus: !s.aiReplyToStatus });
                     return stay(s.aiReplyToStatus ? '📱 It won’t reply to status replies.' : '📱 It will answer customers who reply to your status.');
+                case 'audience':
+                    await updateSettings(app.ctx, { aiAudience: s.aiAudience === 'everyone' ? 'shop' : 'everyone' });
+                    return stay(s.aiAudience === 'everyone' ? '👂 From now on it starts a conversation only with people asking about your shop (an item, a price, delivery, an order…). Friends and family are left alone.' : '👂 It will now answer anyone who writes to you, friends and family included.');
                 case 'orders':
                     await updateSettings(app.ctx, { aiTakeOrders: !s.aiTakeOrders });
                     return stay(s.aiTakeOrders ? '🛒 It will hand orders to you instead of taking them.' : '🛒 It will take orders in private chats (quantity, name, address) and tell you.');

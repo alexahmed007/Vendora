@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, } from '@whiskeysockets/baileys';
 import { config } from '../config.js';
-import { getTenant, listTenants, patchTenant, isRunnable } from '../store/tenants.js';
+import { getTenant, listTenants, patchTenant, isRunnable, planEnded } from '../store/tenants.js';
 import { useStoreAuthState } from './dbAuthState.js';
 import { controlFirst } from './bootstrap.js';
 import { TenantContext } from './tenantContext.js';
@@ -61,6 +61,12 @@ export class SessionManager extends EventEmitter {
         const existing = this.runtimes.get(tenant.id);
         if (existing && !existing.stopping)
             return existing.ctx;
+        if (planEnded(tenant)) {
+            // An expired plan never starts (not at boot, not from a menu, not from a stale record): mark it and stop here.
+            await patchTenant(tenant.id, { status: 'expired' }).catch(() => undefined);
+            console.warn(`[sessions] ${tenant.id}: plan ended, not starting`);
+            return undefined;
+        }
         if (!this.admitting) {
             console.warn(`[sessions] memory guard is closed; not starting ${tenant.id}`);
             return undefined;
@@ -104,14 +110,18 @@ export class SessionManager extends EventEmitter {
     async enforcePlans() {
         const now = Date.now();
         for (const rt of [...this.runtimes.values()]) {
-            // Re-read the record: an extension (or a sudo change) made while the session runs lives in the
-            // store, and the in-memory copy would otherwise keep the OLD expiry and cut a paid customer off.
-            const fresh = await getTenant(rt.ctx.id).catch(() => null);
-            if (fresh)
-                Object.assign(rt.ctx.tenant, fresh);
-            const t = rt.ctx.tenant;
-            if (t.expiresAt !== null && t.expiresAt <= now)
-                await this.haltRuntime(rt, 'expired', 'plan expired');
+            try {
+                // Re-read the record: an extension (or a sudo change) made while the session runs lives in the
+                // store, and the in-memory copy would otherwise keep the OLD expiry and cut a paid customer off.
+                const fresh = await getTenant(rt.ctx.id).catch(() => null);
+                if (fresh)
+                    Object.assign(rt.ctx.tenant, fresh);
+                if (planEnded(rt.ctx.tenant, now))
+                    await this.haltRuntime(rt, 'expired', 'plan expired');
+            }
+            catch (err) {
+                console.error(`[sessions] plan check failed for ${rt.ctx.id}: ${err.message}`); // one bad record must not stop the others being checked
+            }
         }
     }
     // ── connection ──────────────────────────────────────────────────────────
@@ -227,6 +237,14 @@ export class SessionManager extends EventEmitter {
                 clearInterval(rt.offlineTimer);
             void rt.setOffline?.();
             rt.offlineTimer = setInterval(() => void rt.setOffline?.(), config.offlineReassertMs);
+            // Connected, but is the plan still running? (A session that reconnects after its end date goes no further.)
+            const fresh = await getTenant(ctx.id).catch(() => null);
+            if (fresh)
+                Object.assign(ctx.tenant, fresh);
+            if (planEnded(ctx.tenant)) {
+                await this.haltRuntime(rt, 'expired', 'plan expired');
+                return;
+            }
             ctx.log.info('connected');
             this.emit('online', ctx);
             if (!ctx.tenant.welcomedAt) {

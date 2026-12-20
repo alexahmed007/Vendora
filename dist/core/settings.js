@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
     hoursEnd: 21,
     shopInfo: '',
     aiInstructions: '',
+    aiAudience: 'shop',
     aiTakeOrders: true,
     deliveryFee: 0,
     paymentInfo: '',

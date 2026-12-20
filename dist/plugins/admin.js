@@ -2,7 +2,7 @@ import { config } from '../config.js';
 import { definePlugin } from '../core/plugin.js';
 import { rssMb } from '../core/memoryGuard.js';
 import { getAdapter } from '../store/pluginStore.js';
-import { createTenant, getTenant, listTenants, patchTenant } from '../store/tenants.js';
+import { createTenant, getTenant, listTenants, patchTenant, planEnded } from '../store/tenants.js';
 import { appCtxFrom, askNumber, askValue, back, go, replace, runApp, stay } from '../ui/appUi.js';
 const DAY = 86_400_000;
 const PAGE = 6;
@@ -38,6 +38,9 @@ async function extendCustomer(sessions, t, days) {
     const expiresAt = base + days * DAY;
     const wasExpired = t.status === 'expired';
     await patchTenant(t.id, { expiresAt, ...(wasExpired ? { status: 'active' } : {}) });
+    const live = sessions.list().find((c) => c.id === t.id);
+    if (live)
+        live.tenant.expiresAt = expiresAt; // a running session learns the new date at once
     let started = false;
     if (wasExpired)
         started = Boolean(await sessions.start({ ...t, expiresAt, status: 'active' }));
@@ -45,12 +48,19 @@ async function extendCustomer(sessions, t, days) {
 }
 const extendNote = (r, days) => `📅 Extended by ${days} days: runs until ${fmtWhen(r.expiresAt)}.` +
     (r.wasExpired ? (r.started ? ' ▶️ Their session is starting now; if they need to re-link, the pairing code will arrive here.' : ' ⚠️ I couldn’t start their session (at capacity or memory guard closed). Try Start / resume from their page.') : '');
+/** Start or restart a customer. An expired plan is NOT revived by this: extend it first. */
 async function startTenantAgain(sessions, t, restart) {
+    const fresh = (await getTenant(t.id).catch(() => null)) ?? t; // a plan extended a moment ago lives in the store, not in this screen's copy
+    if (planEnded(fresh))
+        return 'expired';
     if (restart)
         await sessions.stop(t.id);
     await patchTenant(t.id, { status: 'active' });
-    return Boolean(await sessions.start({ ...t, status: 'active' }));
+    return (await sessions.start({ ...fresh, status: 'active' })) ? 'started' : 'full';
 }
+const startNote = (r, t) => r === 'started' ? '▶️ Started. If they need to re-link, the pairing code will arrive here.'
+    : r === 'expired' ? `⏹️ ${t.label || t.id}’s plan ended on ${dateOf(t)}. Choose *Extend 7 days* or *Extend 30 days* first; that starts them again.`
+        : '⚠️ Couldn’t start (at capacity or memory guard closed). Check System.';
 // ── the admin menu (numbered, answered in your own chat) ─────────────────────
 function adminScreens(sessions) {
     return {
@@ -180,8 +190,7 @@ function adminScreens(sessions) {
                         return stay('⏸️ Paused.');
                     case 'resume':
                     case 'restart': {
-                        const ok = await startTenantAgain(sessions, t, value === 'restart');
-                        return stay(ok ? '▶️ Started. If they need to re-link, the pairing code will arrive here.' : '⚠️ Couldn’t start (at capacity or memory guard closed). Check System.');
+                        return stay(startNote(await startTenantAgain(sessions, t, value === 'restart'), t));
                     }
                     case 'ext7':
                     case 'ext30': {
@@ -276,8 +285,8 @@ export default definePlugin({
                         const t = id ? await getTenant(id) : null;
                         if (!t)
                             return void (await c.replyPrivate('Unknown customer id.'));
-                        const ok = await startTenantAgain(sessions, t, sub.toLowerCase() === 'restart');
-                        await c.replyPrivate(ok ? `▶️ ${t.id} started.` : `Could not start ${t.id} (at capacity or memory guard closed). Try .admin status.`);
+                        const r = await startTenantAgain(sessions, t, sub.toLowerCase() === 'restart');
+                        await c.replyPrivate(r === 'started' ? `▶️ ${t.id} started.` : r === 'expired' ? `⏹️ ${t.id}’s plan ended on ${dateOf(t)}. Extend it first: .admin extend ${t.id} 7` : `Could not start ${t.id} (at capacity or memory guard closed). Try .admin status.`);
                         return;
                     }
                     case 'extend': {

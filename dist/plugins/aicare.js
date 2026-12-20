@@ -10,6 +10,8 @@ import { getSettings, updateSettings } from '../core/settings.js';
 import { getTarget } from '../core/targets.js';
 import { TtlCache } from '../core/ttlCache.js';
 import { localParts } from '../lib/postingPolicy.js';
+/** A private chat with a person: a phone-number JID or a LID. */
+const isPersonChat = (chatId) => /@(?:s\.whatsapp\.net|lid)$/.test(chatId);
 const HOUR = 3_600_000;
 const pendings = new WeakMap();
 const ownerActive = new WeakMap(); // chat -> when the owner last typed there
@@ -160,6 +162,9 @@ export default definePlugin({
                 return;
             kind = 'group';
             productId = sent.productId;
+        }
+        else if (!isPersonChat(m.chatId)) {
+            return; // Channels (@newsletter), broadcast lists and the like are not customers
         }
         else if (m.quotedChat === 'status@broadcast' && m.quotedId) {
             if (!s.aiReplyToStatus)

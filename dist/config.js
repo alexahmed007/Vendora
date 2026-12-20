@@ -62,5 +62,5 @@ export const config = {
     // Pairing
     maxPairAttempts: 3,
     // Plan enforcement sweep
-    planSweepMs: 10 * 60_000,
+    planSweepMs: 2 * 60_000,
 };

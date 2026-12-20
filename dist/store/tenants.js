@@ -2,6 +2,8 @@ import { createStore } from './pluginStore.js';
 import { assertTenantId } from './tenantStore.js';
 const registry = createStore('core').table('tenants');
 export const digits = (value) => (value || '').replace(/\D/g, '');
+/** The paid/trial period is over (never true for a plan with no end date). */
+export const planEnded = (t, now = Date.now()) => t.expiresAt !== null && t.expiresAt <= now;
 export function isRunnable(t, now = Date.now()) {
     if (t.status !== 'active' && t.status !== 'pending')
         return false;
