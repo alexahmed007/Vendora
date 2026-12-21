@@ -172,7 +172,7 @@ ok('prompt: rules, item facts with price/status, shop info, hours and channel no
   assert.equal(await client.complete({ system: 'SYS', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'yo' }, { role: 'user', content: 'again' }] }), 'Hello from gemini');
   const g = calls.find((c) => c.url.includes('groq')), m = calls.find((c) => c.url.includes('generativelanguage'));
   assert.equal(g.init.headers.authorization, 'Bearer gk'); assert.equal(JSON.parse(g.init.body).messages[0].content, 'SYS');
-  const mb = JSON.parse(m.init.body); assert.equal(mb.systemInstruction.parts[0].text, 'SYS'); assert.deepEqual(mb.contents.map((c) => c.role), ['user', 'model', 'user']); assert.equal(mb.generationConfig.thinkingConfig.thinkingBudget, 0);
+  const mb = JSON.parse(m.init.body); assert.equal(mb.systemInstruction.parts[0].text, 'SYS'); assert.deepEqual(mb.contents.map((c) => c.role), ['user', 'model', 'user']); assert.equal(mb.generationConfig.thinkingConfig, undefined, 'the default (current) Gemini model is not sent the 2.5-only thinking setting'); assert.equal(mb.generationConfig.maxOutputTokens, 1024);
   calls.length = 0; await client.complete({ system: 'S', messages: [{ role: 'user', content: 'x' }] });
   assert.ok(calls[0].url.includes('generativelanguage'), 'a provider that just failed is skipped for a while');
   const custom = aiMod.makeAiClient({ env: { AI_BASE_URL: 'https://llm.example/v1/', AI_API_KEY: 'ck', AI_MODEL: 'm1', GROQ_API_KEY: 'gk' }, fetchImpl }); calls.length = 0;

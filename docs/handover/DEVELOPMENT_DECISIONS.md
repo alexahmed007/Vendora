@@ -39,6 +39,8 @@ IDs are stable references used by the other handover files.
 
 - **D-29 [ASSISTANT] Item names in customer-facing text** come from `captionTitle()` (no prices of any kind). **D-30 [ASSISTANT]** Phone numbers typed by the owner must include the country code (a leading 0 is refused). **D-31 [ASSISTANT]** "STOP" from a subscriber also drops a half-finished order in that chat.
 
+- **D-32 [USER] Price bands may be an exact profit** instead of a percentage ("exactly 1500 on items 1k–5k, 2k on 5k–10k"); exact-profit bands are never rounded. **D-33 [ASSISTANT] Provider models are lists, owner overrides win; `.ai check` is the diagnostic.** **D-34 [ASSISTANT] Unofficial free chat endpoints (chatbot.js) are not used for customer care.**
+
 ## D. Corrections made during development (mistakes found -> fix; do not repeat)
 - **C-01** Buttons are for the RECIPIENT: when the owner (the bot account) is the one answering, buttons are inert -> numbered text everywhere the owner answers; later no buttons at all (D-10).
 - **C-02** "No pairing code" report: cause was an EMPTY registry; boot now says so. Then: the CLI did not load `.env` (CLI used local files, the bot used the database from `.env`) -> CLI imports config first; both print `[store] using ...`.

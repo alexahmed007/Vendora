@@ -218,7 +218,7 @@ export default definePlugin({
   commands: [
     {
       name: 'ai',
-      description: 'AI customer care: .ai on | off | always | status | pause | resume | test <question>',
+      description: 'AI customer care: .ai on | off | always | status | pause | resume | test <question> | check',
       cooldownMs: 800,
       interactive: true,
       run: async (c) => {
@@ -249,7 +249,23 @@ export default definePlugin({
             const ai = getAi();
             if (ai.providers === 0) return void (await c.replyPrivate('⚠️ No AI provider is configured on this server yet (an admin must set GROQ_API_KEY or GEMINI_API_KEY).'));
             const o = await answerInquiry(ctx, { channel: 'dm', chatId: c.ownChatId, customerId: 'test', customerName: 'Test', customerPhone: null, texts: [question], productId: null }, { ai, test: true });
-            return void (await c.replyPrivate(`🧪 *Test* (nothing was sent to anyone)\nCustomer: ${question}\n${o.kind === 'skip' ? `Assistant: (no reply: ${o.reason})` : `Assistant: ${o.reply}`}\n${o.item ? `Item matched: ${o.item}\n` : 'Item matched: none\n'}Decision: ${o.kind === 'handoff' ? `hand over to you (${o.reason})` : o.kind} `));
+            return void (await c.replyPrivate(`🧪 *Test* (nothing was sent to anyone)\nCustomer: ${question}\n${o.kind === 'skip' ? `Assistant: (no reply: ${o.reason})` : `Assistant: ${o.reply}`}\n${o.item ? `Item matched: ${o.item}\n` : 'Item matched: none\n'}Decision: ${o.kind === 'handoff' ? `hand over to you (${o.reason})` : o.kind}${o.kind === 'handoff' && /^(ai-unavailable|guard)/.test(o.reason) ? '\n💡 The AI model failed or was blocked. Type *.ai check* to see exactly why.' : ''} `));
+          }
+          case 'check': {
+            const ai = getAi();
+            if (ai.providers === 0) return void (await c.replyPrivate('⚠️ No AI key is set on this server. In Render → Environment add GROQ_API_KEY and/or GEMINI_API_KEY (just the key: no quotes, no spaces), then wait for it to restart.'));
+            await c.replyPrivate('🔎 Testing the AI providers… this can take up to a minute.');
+            const results = (await ai.probe?.()) ?? [];
+            if (results.length === 0) return void (await c.replyPrivate('This AI client has no test available.'));
+            const lines = results.map((r) => `${r.ok ? '✅' : '❌'} ${r.provider} · ${r.model} · ${r.ms} ms\n   ${r.ok ? `answered: ${r.detail}` : r.detail}`);
+            const bad = results.filter((r) => !r.ok);
+            const hints: string[] = [];
+            if (bad.some((r) => /HTTP (401|403)/.test(r.detail))) hints.push('• 401/403 = the key was rejected: copy it again with nothing around it (no quotes or spaces) and check it belongs to that provider.');
+            if (bad.some((r) => /HTTP (400|404)/.test(r.detail))) hints.push('• 400/404 = that model isn’t available any more or the name is wrong. Remove GROQ_MODEL / GEMINI_MODEL from Render to use the built-in list, or set it to a model from the provider’s current model list.');
+            if (bad.some((r) => /HTTP 429/.test(r.detail))) hints.push('• 429 = free-tier limit reached: wait a bit, or use the other provider.');
+            if (bad.some((r) => /timed out/.test(r.detail))) hints.push('• timed out = the provider was too slow; try again.');
+            const summary = results.some((r) => r.ok) ? '✅ At least one model works, so customer care can answer.' : '⚠️ Nothing worked, so every reply falls back to “let me confirm with the owner”.';
+            return void (await c.replyPrivate([`*AI check*`, ...lines, '', summary, ...hints].join('\n')));
           }
           default: {
             const s = await getSettings(ctx);

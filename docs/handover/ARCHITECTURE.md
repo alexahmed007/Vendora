@@ -6,7 +6,7 @@ Status legend used in all handover files:
 - ⚠️ UNVERIFIED = built and unit-tested only; never confirmed on real WhatsApp / real host / real model.
 - 🚧 IN PROGRESS, 📋 PLANNED, ❓ UNCERTAIN.
 
-Snapshot date: 2026-12-07. Package version: 0.3.2 (Stage 6 release + pilot fixes: `lib/shopTalk.ts`, `aiAudience`, plan-expiry hardening, `planEnded()`; new `core/welcome.ts`, `welcomedAt` on tenants, `linked` event), Baileys 7.2.0 (exact pin), Node 22 (`.node-version`; engines `>=20.19.0 <25`). All Stage-6 modules below are tested with fakes (smoke8/smoke9); none is verified on real WhatsApp. New pure helper: `src/lib/productTitle.ts` (`captionTitle`, item names without prices).
+Snapshot date: 2026-12-07. Package version: 0.3.3 (AI model lists + `.ai check`, exact-profit bands via `Tier.addAmount`); before that 0.3.2 (Stage 6 release + pilot fixes: `lib/shopTalk.ts`, `aiAudience`, plan-expiry hardening, `planEnded()`; new `core/welcome.ts`, `welcomedAt` on tenants, `linked` event), Baileys 7.2.0 (exact pin), Node 22 (`.node-version`; engines `>=20.19.0 <25`). All Stage-6 modules below are tested with fakes (smoke8/smoke9); none is verified on real WhatsApp. New pure helper: `src/lib/productTitle.ts` (`captionTitle`, item names without prices).
 
 ---------------------------------------------------------------------------
 ## 1. What the system is

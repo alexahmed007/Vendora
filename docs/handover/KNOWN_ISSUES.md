@@ -3,6 +3,7 @@
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
 
 **New since then (found in the final pass):**
+- **KI-27** AI model names go stale (see status "Pilot round 3"). Defaults are now lists and `.ai check` exists, but every future retirement still needs someone to update `DEFAULT_MODELS` in `core/ai.ts` (check console.groq.com/docs/deprecations and ai.google.dev/gemini-api/docs/deprecations each quarter) unless the owner sets `*_MODEL` themselves. Live behaviour of gpt-oss and the Gemini aliases is unverified.
 - **KI-24** Expiry incident of 2026-12-12→15 (trial still online) root cause unconfirmed, see CURRENT_PROJECT_STATUS.md; hardened in 0.3.2.
 - **KI-25** The shop-only filter is a word list (`lib/shopTalk.ts`) plus item search, not understanding: a real customer whose FIRST message has no shop word and names no item ("Hello", a bare photo, "send details") is ignored until they say something shop-like. The bot cannot tell saved contacts from strangers (Baileys gives no reliable contact list). Possible later: owner-managed "always answer / never answer" numbers.
 - **KI-26** Menu number references in older docs (e.g. "AI screen option 10 = Take orders") are unchanged; the new *Answers* toggle is option 11.

@@ -410,6 +410,15 @@ async function dashShop(opts = {}) {
   t = await press(S, /Try a price/, /What does the vendor charge/); t = await typeIn(S, '5000', /you sell at ₦6,500 \(\+30%/);
   t = await press(S, /Set my price bands/, /Send your bands/); t = await typeIn(S, 'nonsense', /❌/); assert.equal((await getSettings(S.ctx)).priceTiers.length, 4, 'a bad table never overwrites the saved one');
   t = await press(S, /Clear/, /Cleared/); assert.deepEqual((await getSettings(S.ctx)).priceTiers, []); assert.equal(renderProduct(S.kettle, await getSettings(S.ctx), null).price, 9_600);
+  // exact-profit bands through the screen
+  t = await press(S, /Price bands/, /No price bands/).catch(async () => { await open(S, '.menu', /Acme Home/); await press(S, /Settings/, /^\*Settings\*/m); return press(S, /Price bands/, /./); });
+  t = await press(S, /Set my price bands/, /Send your bands/); assert.match(t, /or an exact profit/);
+  t = await typeIn(S, '1000-5000 add ₦1500\n5001-10000 add 2000', /Saved 2 price bands/); assert.match(t, /up to ₦5,000 → \+₦1,500 profit/); assert.match(t, /exactly that profit/);
+  assert.deepEqual((await getSettings(S.ctx)).priceTiers, [{ upTo: 5000, markupPercent: 0, addAmount: 1500 }, { upTo: 10000, markupPercent: 0, addAmount: 2000 }]);
+  assert.equal(renderProduct(S.kettle, await getSettings(S.ctx), null).price, 10_000, 'vendor ₦8,000 is in the ₦2,000 band');
+  t = await press(S, /Try a price/, /What does the vendor charge/); t = await typeIn(S, '3333', /you sell at ₦4,833 \(\+₦1,500 profit, not rounded\)/);
+  t = await press(S, /Set my price bands/, /Send your bands/); t = await typeIn(S, '1000-5000 add 200', /❌.*percentage or an amount/s); assert.equal((await getSettings(S.ctx)).priceTiers.length, 2, 'an ambiguous table is refused and the saved one stays');
+  await press(S, /Clear/, /Cleared/);
   // AI screen: take orders
   await open(S, '.menu', /Acme Home/); await press(S, /AI customer care/, /AI customer care/); t = await press(S, /Take orders: ON/, /./); assert.equal((await getSettings(S.ctx)).aiTakeOrders, false); assert.ok(optionsOf(t).some(([, l]) => /Take orders: OFF/.test(l)));
   t = await press(S, /Take orders: OFF/, /./); assert.equal((await getSettings(S.ctx)).aiTakeOrders, true);

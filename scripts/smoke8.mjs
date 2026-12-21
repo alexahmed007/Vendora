@@ -68,6 +68,31 @@ assert.equal(renderProduct(prod('Sofa 22,000', 22000), s0, { markupPercent: 10 }
 assert.equal(renderProduct(prod('Gadget $20 each', 20), s0, null).price, 23);                        // a dollar price ignores the naira bands: flat 15%, not the 30% band, and no ₦100 rounding
 ok('price bands: her exact table parses; other ways of writing it; clear errors; every boundary gives the expected price (with and without rounding); a vendor override beats bands; foreign-currency prices ignore them');
 
+// ═══ A2. price bands with an exact profit instead of a percentage ═══════════════════════════════════
+{
+  const flat = tt.parseTierText('1000-5000 add 1500\n5001-10000 add 2000\n10001 upward add 3000');
+  assert.deepEqual(flat.tiers, [{ upTo: 5000, markupPercent: 0, addAmount: 1500 }, { upTo: 10000, markupPercent: 0, addAmount: 2000 }, { upTo: null, markupPercent: 0, addAmount: 3000 }]);
+  assert.ok(flat.notes.some((n) => /exactly that profit/.test(n)));
+  assert.deepEqual(tt.describeTiers(flat.tiers, '₦'), ['up to ₦5,000 → +₦1,500 profit', '₦5,001 to ₦10,000 → +₦2,000 profit', 'above ₦10,000 → +₦3,000 profit']);
+  for (const [text, want] of [
+    ['1k-5k add ₦1,500', [{ upTo: 5000, markupPercent: 0, addAmount: 1500 }]], ['1000-5000 add #1500', [{ upTo: 5000, markupPercent: 0, addAmount: 1500 }]], ['1000-5000 add N1500 flat', [{ upTo: 5000, markupPercent: 0, addAmount: 1500 }]],
+    ['1000-5000 add 1500 naira', [{ upTo: 5000, markupPercent: 0, addAmount: 1500 }]], ['5k-10k add 2k', [{ upTo: 10000, markupPercent: 0, addAmount: 2000 }]], ['20000 upward add 3000 profit', [{ upTo: null, markupPercent: 0, addAmount: 3000 }]],
+    ['1000-5000 add 30 percent\n5100-9000 add ₦1500', [{ upTo: 5000, markupPercent: 30 }, { upTo: 9000, markupPercent: 0, addAmount: 1500 }]],   // percent and amount bands can be mixed
+    ['1000-5000 add 40', [{ upTo: 5000, markupPercent: 40 }]],                                                                                   // the old way: a small bare number is a percentage
+  ]) assert.deepEqual(tt.parseTierText(text).tiers, want, text);
+  assert.match(tt.parseTierText('1000-5000 add 200').error, /is 200 a percentage or an amount\?/, 'a bare 101–500 could be either: ask, never guess');
+  assert.match(tt.parseTierText('1000-5000 add ₦300 percent').error, /not both/); assert.match(tt.parseTierText('1000-5000 add 20000000').error, /between 0 and 10,000,000/);
+  // the price: exactly vendor + amount, even with rounding switched on; the percentage bands still round
+  const rules = { ...pe.DEFAULT_RULES, tiers: tt.parseTierText('1000-5000 add 1500\n5001-10000 add 2000\n10001 upward 20%').tiers, roundingStep: 100 };
+  assert.deepEqual([1000, 1250, 3333, 5000, 5001, 8050, 10000, 12000, 12345].map((c) => pe.resalePrice(c, rules)), [2500, 2750, 4833, 6500, 7001, 10050, 12000, 14400, 14900], 'exact profit (₦3,333 → ₦4,833, not rounded to ₦4,900); the % band still rounds up to ₦100');
+  assert.equal(pe.resalePrice(2000, { ...rules, minMargin: 2000 }), 4000, 'a minimum margin larger than the band’s amount still wins');
+  // vendor override beats the bands, and a dollar price ignores them
+  const s1 = { markupPercent: 15, priceTiers: rules.tiers, roundingStep: 100, currencySymbol: '₦', contactLine: '', stripPhrases: [] };
+  const pr = (caption, cost) => ({ id: 'x', rawCaption: caption, cost, manualPrice: null, parsed: [], status: 'posted', vendorChatId: 'v', media: [] });
+  assert.equal(renderProduct(pr('Kettle 3,333', 3333), s1, null).price, 4833); assert.equal(renderProduct(pr('Kettle 8,000', 8000), s1, { markupPercent: 10 }).price, 8800); assert.equal(renderProduct(pr('Gadget $20 each', 20), s1, null).price, 23);
+  ok('price bands with an exact profit: "add 1500" / "add ₦1,500" / "add 2k" parse; the price is exactly vendor + amount (no rounding), percent bands still round, bands can be mixed, a bare 101–500 is asked, contradictions refused, vendor override and minimum margin behave');
+}
+
 // ═══ B. the order conversation (pure) ════════════════════════════════════════
 {
   const env = { pushName: 'Amaka', deliveryFee: 2000, symbol: '₦' };
@@ -368,6 +393,56 @@ const lastTo = (S, k) => custMsgs(S, k).at(-1) ?? '';
   await pick(/AI customer care/, /Answers: private chats about your shop/); await pick(/Answers: Shop questions only/, /answer anyone who writes to you/);
   assert.equal((await getSettings(S.ctx)).aiAudience, 'everyone'); await pick(/Answers: Everyone/, /only with people asking about your shop/); assert.equal((await getSettings(S.ctx)).aiAudience, 'shop');
   ok('AI customer care screen: "Answers: Shop questions only / Everyone" toggles the setting');
+}
+
+{ // 18: the AI providers survive retired models (Groq llama-3.3-70b and Gemini 2.5-flash were shut down in 2026)
+  const res = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const retired = { error: { message: 'The model has been decommissioned and is no longer supported.', code: 'model_decommissioned' } };
+  const mkFetch = (rules, calls) => async (url, init) => { const body = JSON.parse(init.body); const model = body.model ?? url.match(/models\/([^:]+):/)?.[1]; calls.push({ url, model, body, init }); const r = rules(url, model); return r; };
+  const ok200 = (t) => res(200, { choices: [{ message: { content: t } }] });
+  const req = { system: 'SYS', messages: [{ role: 'user', content: 'hi' }] };
+  // Groq: the first default model is gone, the second works, and the working one is remembered
+  let calls = [];
+  const g = aiMod.makeAiClient({ env: { GROQ_API_KEY: '"gsk_abc"\n' }, fetchImpl: mkFetch((u, m) => (m === 'openai/gpt-oss-120b' ? res(404, retired) : ok200(`answered by ${m}`)), calls) });
+  assert.equal(await g.complete(req), 'answered by openai/gpt-oss-20b'); assert.deepEqual(calls.map((c) => c.model), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  assert.equal(calls[0].init.headers.authorization, 'Bearer gsk_abc', 'quotes and the newline pasted around a key are removed');
+  assert.equal(calls[0].body.reasoning_effort, 'low'); assert.ok(calls[0].body.max_tokens >= 1024, 'reasoning models get room to think and still answer');
+  calls.length = 0; await g.complete(req); assert.deepEqual(calls.map((c) => c.model), ['openai/gpt-oss-20b'], 'the model that worked is tried first next time');
+  // a model the owner names is the only one used
+  calls = []; const named = aiMod.makeAiClient({ env: { GROQ_API_KEY: 'k', GROQ_MODEL: ' my/model ' }, fetchImpl: mkFetch(() => res(404, retired), calls) });
+  await assert.rejects(named.complete(req), (e) => e instanceof aiMod.AiUnavailableError && /404/.test(e.message) && /my\/model/.test(e.message)); assert.deepEqual(calls.map((c) => c.model), ['my/model']);
+  // the retired names the old .env.example suggested are ignored even if someone set them
+  calls = []; await aiMod.makeAiClient({ env: { GROQ_API_KEY: 'k', GROQ_MODEL: 'llama-3.3-70b-versatile' }, fetchImpl: mkFetch(() => ok200('fine'), calls) }).complete(req);
+  assert.deepEqual(calls.map((c) => c.model), ['openai/gpt-oss-120b'], 'a retired GROQ_MODEL left over in the environment does not break AI');
+  // a plain model keeps the small token limit and gets no reasoning setting
+  calls = []; await aiMod.makeAiClient({ env: { GROQ_API_KEY: 'k', GROQ_MODEL: 'llama-x' }, fetchImpl: mkFetch(() => ok200('x'), calls) }).complete({ ...req, maxTokens: 200 });
+  assert.equal(calls[0].body.max_tokens, 200); assert.equal(calls[0].body.reasoning_effort, undefined);
+  // Gemini: the default is the "latest" alias and is NOT sent the 2.5-only thinking setting; naming a 2.5 model restores it; GOOGLE_API_KEY works
+  const gem = (t) => res(200, { candidates: [{ content: { parts: [{ text: t }] } }] });
+  calls = []; const ge = aiMod.makeAiClient({ env: { GOOGLE_API_KEY: ' gk ' }, fetchImpl: mkFetch(() => gem('hello'), calls) });
+  assert.equal(await ge.complete(req), 'hello'); assert.ok(calls[0].url.includes('/models/gemini-flash-latest:generateContent?key=gk')); assert.equal(calls[0].body.generationConfig.thinkingConfig, undefined); assert.equal(calls[0].body.generationConfig.maxOutputTokens, 1024);
+  calls = []; await aiMod.makeAiClient({ env: { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-2.5-flash' }, fetchImpl: mkFetch(() => gem('x'), calls) }).complete(req);
+  assert.deepEqual(calls[0].body.generationConfig.thinkingConfig, { thinkingBudget: 0 }); assert.equal(calls[0].body.generationConfig.maxOutputTokens, 300);
+  calls = []; const fall = aiMod.makeAiClient({ env: { GEMINI_API_KEY: 'k' }, fetchImpl: mkFetch((u, m) => (m === 'gemini-flash-latest' ? res(404, { error: { message: 'models/gemini-flash-latest is not found' } }) : gem('second model')), calls) });
+  assert.equal(await fall.complete(req), 'second model'); assert.deepEqual(calls.map((c) => c.model), ['gemini-flash-latest', 'gemini-3.5-flash']);
+  // quoted values for the custom endpoint too; no keys at all is "unavailable"
+  assert.equal(aiMod.makeAiClient({ env: { GROQ_API_KEY: '  ', GEMINI_API_KEY: '""' }, fetchImpl: mkFetch(() => ok200('x'), []) }).providers, 0, 'blank or empty-quote values count as no key');
+  // probe: every model of every provider, never throws, with the provider's own words
+  calls = []; const pr = aiMod.makeAiClient({ env: { GROQ_API_KEY: 'k', GEMINI_API_KEY: 'k' }, fetchImpl: mkFetch((u, m) => (u.includes('groq') ? (m === 'openai/gpt-oss-120b' ? res(404, retired) : ok200('OK')) : res(403, { error: { message: 'API key not valid' } })), calls) });
+  const rs = await pr.probe(); assert.deepEqual(rs.map((r) => [r.provider, r.model, r.ok]), [['groq', 'openai/gpt-oss-120b', false], ['groq', 'openai/gpt-oss-20b', true], ['gemini', 'gemini-flash-latest', false], ['gemini', 'gemini-3.5-flash', false]]);
+  assert.match(rs[0].detail, /HTTP 404.*decommissioned/); assert.match(rs[2].detail, /HTTP 403.*API key not valid/); assert.equal(rs[1].detail, 'OK');
+  // .ai check in the owner's chat
+  const S = await shopD({ aiMode: 'off' }); aiMod.setAiClient(pr);
+  up(S.sock, [msg({ chat: S.own, fromMe: true, text: '.ai check' })]); await must(() => ownerMsgs(S).some((t) => /^\*AI check\*/.test(t)));
+  const out = ownerMsgs(S).find((t) => /^\*AI check\*/.test(t));
+  for (const part of ['❌ groq · openai/gpt-oss-120b', '✅ groq · openai/gpt-oss-20b', '❌ gemini · gemini-flash-latest', 'At least one model works', '401/403 = the key was rejected', '400/404 = that model isn’t available any more']) assert.ok(out.includes(part), part);
+  const dead = aiMod.makeAiClient({ env: { GROQ_API_KEY: 'k' }, fetchImpl: mkFetch(() => res(404, retired), []) }); aiMod.setAiClient(dead);
+  await sleep(1000); up(S.sock, [msg({ chat: S.own, fromMe: true, text: '.ai check' })]); await must(() => ownerMsgs(S).filter((t) => /^\*AI check\*/.test(t)).length === 2);
+  assert.match(ownerMsgs(S).filter((t) => /^\*AI check\*/.test(t))[1], /Nothing worked.*let me confirm with the owner/s);
+  const none = aiMod.makeAiClient({ env: {}, fetchImpl: mkFetch(() => ok200('x'), []) }); aiMod.setAiClient(none);
+  await sleep(1000); up(S.sock, [msg({ chat: S.own, fromMe: true, text: '.ai check' })]); await must(() => ownerMsgs(S).some((t) => /No AI key is set on this server/.test(t)));
+  aiMod.setAiClient(fakeAi);
+  ok('AI providers: retired models are skipped (Groq gpt-oss-120b → 20b, Gemini latest → 3.5-flash) and the working one remembered; pasted quotes/newlines stripped; reasoning models get room; Gemini 3.x not sent the 2.5-only setting; named models respected; .ai check reports each model with the provider’s own error and a plain-words hint');
 }
 
 console.log(`\n${passed} stage-6 checks passed`);

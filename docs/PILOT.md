@@ -46,6 +46,9 @@ Stages 3 to 5 have only been tested with simulated messages. Expect surprises, a
 - AI customer care → last option *Answers* switches between shop-only and everyone.
 - A trial that has ended must show "expired" within 2 minutes and Start/Restart must refuse it until you Extend.
 
+## AI check
+In your own chat type `.ai check`. At least one line must show ✅. If not, send me the whole reply.
+
 ## What to send me
 - The `[boot]` line and any `[fatal]`, `[halted]`, `ai reply blocked`, or `post failed` lines from the logs.
 - Screenshots of anything wrong, and the vendor caption that was parsed wrongly (change the digits if you prefer).

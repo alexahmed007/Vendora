@@ -378,7 +378,7 @@ export const businessScreens: ScreenMap = {
         title: 'Price bands',
         text: s.priceTiers.length
           ? `Your markup by vendor price:\n${describeTiers(s.priceTiers, sym).map((l) => `• ${l}`).join('\n')}\nThese replace your flat markup (${s.markupPercent}%). A vendor’s own markup still overrides them.`
-          : `No price bands: every item gets your flat markup (${s.markupPercent}%).\nBands let you add a bigger % on cheap items and a smaller % on expensive ones.`,
+          : `No price bands: every item gets your flat markup (${s.markupPercent}%).\nBands let you add a bigger % on cheap items and a smaller % on expensive ones, or a fixed profit per band (e.g. exactly ₦1,500 on items from ₦1,000 to ₦5,000).`,
         options: [
           { label: '✏️ Set my price bands', value: 'set', description: 'Type them in one message' },
           { label: '🧮 Try a price', value: 'try', description: 'See what an item would sell for' },
@@ -396,10 +396,10 @@ export const businessScreens: ScreenMap = {
         const rules = rulesFor(s, null);
         const tier = rules.tiers.find((t) => t.upTo === null || c <= t.upTo);
         const price = resalePrice(c, rules);
-        return stay(`🧮 ${formatMoney(c, s.currencySymbol)} from the vendor → you sell at ${formatMoney(price, s.currencySymbol)} (+${tier ? tier.markupPercent : rules.markupPercent}%${s.roundingStep ? `, rounded up to ${formatMoney(s.roundingStep, s.currencySymbol)}` : ''}).`);
+        return stay(`🧮 ${formatMoney(c, s.currencySymbol)} from the vendor → you sell at ${formatMoney(price, s.currencySymbol)} (${tier?.addAmount !== undefined ? `+${formatMoney(tier.addAmount, s.currencySymbol)} profit, not rounded` : `+${tier ? tier.markupPercent : rules.markupPercent}%${s.roundingStep ? `, rounded up to ${formatMoney(s.roundingStep, s.currencySymbol)}` : ''}`}).`);
       }
       if (value === 'set') {
-        const t = await askText(app, 'Send your bands, one per line, for example:\n1000-7000 add 30 percent\n7100-12000 add 25 percent\n12100-19000 add 24 percent\n20000 upward 21 percent', 600);
+        const t = await askText(app, 'Send your bands, one per line. A percentage:\n1000-7000 add 30 percent\n7100-12000 add 25 percent\nor an exact profit:\n1000-5000 add ₦1500\n5100-10000 add ₦2000\n20000 upward add 3000\n(You can mix both.)', 600);
         if (t === null) return stay('Cancelled.');
         const r = parseTierText(t);
         if (!r.ok) return stay(`❌ ${r.error}`);
