@@ -61,4 +61,4 @@ The bot is built for small hosts, but the numbers are estimates until you measur
 - **Start command:** `npm start`
 - **Environment:** `ADMIN_NUMBER`, `MONGO_URL` (and `NODE_ENV=production`), as in step 1–3 above. Local files are lost on every Render deploy, so a database is mandatory.
 - **After changing dependencies or the Node version:** use *Manual Deploy → Clear build cache & deploy* once.
-- Commit `package-lock.json` (and `.node-version`). Baileys is pinned to an exact version (7.2.0) in `package.json`; upgrade it deliberately, run `npm test`, and commit the new lockfile.
+- Commit `package-lock.json` (and `.node-version`). Baileys is pinned to an exact version (7.2.4) in `package.json`; upgrade it deliberately, run `npm test`, and commit the new lockfile.

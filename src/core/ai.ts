@@ -57,7 +57,7 @@ export interface AiOptions {
  */
 export const DEFAULT_MODELS = {
   groq: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
-  gemini: ['gemini-flash-latest', 'gemini-3.5-flash'],
+  gemini: ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash'],
   custom: ['gpt-4o-mini'],
 };
 

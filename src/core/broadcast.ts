@@ -146,6 +146,26 @@ export async function broadcastTick(ctx: TenantContext, deps: BroadcastDeps = {}
   }
 }
 
+/**
+ * Jobs left "sending" by a crash or restart. We can't know whether the message reached the customer,
+ * and a duplicate looks worse than a miss, so (like posts) they're marked failed, never re-sent. Without this
+ * the broadcast would stay "in progress" forever and its "finished" summary would never arrive.
+ */
+export async function recoverStaleBroadcasts(ctx: TenantContext, now = Date.now(), deps: BroadcastDeps = {}): Promise<number> {
+  const notify = deps.notify ?? notifyOwner;
+  const touched = new Set<string>();
+  let n = 0;
+  for (const j of await listBroadcastJobs(ctx)) {
+    if (j.state !== 'sending') continue;
+    await jobs(ctx).set(j.id, { ...j, state: 'failed', error: 'Interrupted by a restart while sending. It may or may not have been delivered.', finishedAt: now });
+    touched.add(j.broadcastId);
+    n++;
+  }
+  // If that was the last unfinished work of a broadcast, close it out (only when we can actually tell the owner).
+  if (ctx.online) for (const id of touched) await finishedCheck(ctx, id, notify);
+  return n;
+}
+
 async function finishedCheck(ctx: TenantContext, broadcastId: string, notify: NonNullable<BroadcastDeps['notify']>): Promise<void> {
   const mine = (await listBroadcastJobs(ctx)).filter((j) => j.broadcastId === broadcastId);
   if (mine.some((j) => j.state === 'pending' || j.state === 'sending')) return;

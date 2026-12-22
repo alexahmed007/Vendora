@@ -12,11 +12,12 @@ export function resalePrice(cost, rules) {
         return cost;
     const tier = rules.tiers.find((t) => t.upTo === null || cost <= t.upTo);
     const percent = tier ? tier.markupPercent : rules.markupPercent;
-    let price = cost * (1 + percent / 100) + rules.fixedAdd;
+    const flat = tier?.addAmount; // a band that promises an exact profit
+    let price = flat !== undefined ? cost + flat : cost * (1 + percent / 100) + rules.fixedAdd;
     if (price - cost < rules.minMargin)
         price = cost + rules.minMargin;
     const step = rules.roundingStep;
-    if (step > 0) {
+    if (step > 0 && flat === undefined) { // an exact profit is never rounded: "make 1,500" means 1,500
         price = rules.roundingMode === 'up' ? Math.ceil(price / step - 1e-9) * step : Math.round(price / step) * step;
     }
     if (price < cost)

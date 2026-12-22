@@ -131,8 +131,8 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `A
 
 ## Tests
     npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
-                # 7 group-picker, 5 deployment, 19 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
-                # 17 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen) = 124 checks.
+                # 7 group-picker, 5 deployment, 21 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
+                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen) = 128 checks.
                 # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)

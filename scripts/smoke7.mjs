@@ -95,7 +95,8 @@ ok('a configured but unreachable database stops the bot with a clear [fatal] mes
   const { VERSION } = await import('../dist/version.js'); assert.equal(VERSION, pkg.version);
   assert.equal(pkg.engines.node, '>=20.19.0 <25', 'Render picks the newest Node that satisfies engines: an open-ended range gave it Node 26 (untested)');
   assert.equal(readFileSync('.node-version', 'utf8').trim(), '22', 'Render and the Dockerfile both use the Node 22 the tests run on');
-  assert.equal(pkg.dependencies['@whiskeysockets/baileys'], '7.2.0', 'Baileys is pinned exactly: an open range let a deploy without the lockfile pull in different typings');
+  assert.equal(pkg.dependencies['@whiskeysockets/baileys'], '7.2.4', 'Baileys is pinned exactly: an open range let a deploy without the lockfile pull in different typings');
+  assert.equal(lock.packages['node_modules/@whiskeysockets/baileys'].version, pkg.dependencies['@whiskeysockets/baileys'], 'the lockfile resolves Baileys to the very version package.json pins');
   ok('Docker kit: two-stage build without native modules or git, 350MB heap, health check, non-root user, secrets and data excluded; lockfile present; production databases are real dependencies');
 }
 

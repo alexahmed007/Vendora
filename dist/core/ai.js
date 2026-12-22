@@ -6,21 +6,41 @@
  * Configure any of these in the environment:
  *   AI_BASE_URL + AI_API_KEY (+ AI_MODEL)   any OpenAI-compatible endpoint
  *   GROQ_API_KEY (+ GROQ_MODEL)             Groq
- *   GEMINI_API_KEY (+ GEMINI_MODEL)         Google Gemini
+ *   GEMINI_API_KEY (+ GEMINI_MODEL)         Google Gemini (GOOGLE_API_KEY also works)
+ * Leave the *_MODEL variables unset unless you need to: the defaults are short lists of current models.
  */
 export class AiUnavailableError extends Error {
 }
-function openAiCompatible(name, baseUrl, apiKey, model, fetchImpl) {
+/**
+ * Providers retire models (Groq's llama-3.3-70b-versatile went on 2026-08-16, Gemini's 2.5-flash on 2026-12-01),
+ * so every default is a short list, and GROQ_MODEL / GEMINI_MODEL / AI_MODEL always win when set.
+ */
+export const DEFAULT_MODELS = {
+    groq: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+    gemini: ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash'],
+    custom: ['gpt-4o-mini'],
+};
+/** Environment values pasted into a dashboard often carry quotes, spaces or a newline. */
+const clean = (v) => {
+    const t = v?.trim().replace(/^["'`]+|["'`]+$/g, '').trim();
+    return t ? t : undefined;
+};
+/** Reasoning models spend part of max_tokens thinking, so a small limit leaves an empty answer. */
+const isReasoningModel = (model) => /gpt-oss|\bo[134]\b|qwen3|deepseek-r1/i.test(model);
+function openAiCompatible(name, baseUrl, apiKey, models, fetchImpl) {
     return {
         name,
-        async call(req, signal) {
+        models,
+        async call(model, req, signal) {
+            const reasoning = isReasoningModel(model);
             const res = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
                 body: JSON.stringify({
                     model,
                     temperature: req.temperature ?? 0.3,
-                    max_tokens: req.maxTokens ?? 300,
+                    max_tokens: reasoning ? Math.max(req.maxTokens ?? 300, 1024) : req.maxTokens ?? 300,
+                    ...(/gpt-oss/i.test(model) ? { reasoning_effort: 'low' } : {}),
                     messages: [{ role: 'system', content: req.system }, ...req.messages],
                 }),
                 signal,
@@ -34,18 +54,25 @@ function openAiCompatible(name, baseUrl, apiKey, model, fetchImpl) {
         },
     };
 }
-function gemini(apiKey, model, fetchImpl) {
+function gemini(apiKey, models, fetchImpl) {
     return {
         name: 'gemini',
-        async call(req, signal) {
+        models,
+        async call(model, req, signal) {
+            const is25 = /gemini-2\.5/.test(model);
             const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({
                     systemInstruction: { parts: [{ text: req.system }] },
                     contents: req.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-                    // thinkingBudget 0: no hidden "thinking" tokens eating the answer (avoids truncated replies)
-                    generationConfig: { temperature: req.temperature ?? 0.3, maxOutputTokens: req.maxTokens ?? 300, thinkingConfig: { thinkingBudget: 0 } },
+                    generationConfig: {
+                        temperature: req.temperature ?? 0.3,
+                        // 2.5 models: thinkingBudget 0 switches the hidden thinking off. Newer models don't take that setting, so they
+                        // get a larger limit instead, which leaves room for any thinking they do.
+                        maxOutputTokens: is25 ? req.maxTokens ?? 300 : Math.max(req.maxTokens ?? 300, 1024),
+                        ...(is25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+                    },
                 }),
                 signal,
             });
@@ -60,17 +87,43 @@ function gemini(apiKey, model, fetchImpl) {
     };
 }
 export function makeAiClient(opts = {}) {
-    const env = opts.env ?? process.env;
+    const raw = opts.env ?? process.env;
+    const env = (k) => clean(raw[k]);
     const fetchImpl = (opts.fetchImpl ?? ((url, init) => fetch(url, init)));
     const timeoutMs = opts.timeoutMs ?? 15_000;
+    // A model the owner names is the only one used, unless it is one of the names this project's old examples suggested and Groq has since shut down.
+    const RETIRED = new Set(['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']);
+    const only = (m, fallback) => {
+        if (m && RETIRED.has(m)) {
+            console.warn(`[ai] ignoring the model "${m}": the provider has shut it down. Remove it from the environment to use the built-in list.`);
+            return fallback;
+        }
+        return m ? [m] : fallback;
+    };
     const providers = [];
-    if (env.AI_BASE_URL && env.AI_API_KEY)
-        providers.push(openAiCompatible('custom', env.AI_BASE_URL, env.AI_API_KEY, env.AI_MODEL || 'gpt-4o-mini', fetchImpl));
-    if (env.GROQ_API_KEY)
-        providers.push(openAiCompatible('groq', 'https://api.groq.com/openai/v1', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', fetchImpl));
-    if (env.GEMINI_API_KEY)
-        providers.push(gemini(env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-2.5-flash', fetchImpl));
-    const coolUntil = new Map(); // a provider that just failed is skipped briefly
+    if (env('AI_BASE_URL') && env('AI_API_KEY'))
+        providers.push(openAiCompatible('custom', env('AI_BASE_URL'), env('AI_API_KEY'), only(env('AI_MODEL'), DEFAULT_MODELS.custom), fetchImpl));
+    if (env('GROQ_API_KEY'))
+        providers.push(openAiCompatible('groq', 'https://api.groq.com/openai/v1', env('GROQ_API_KEY'), only(env('GROQ_MODEL'), DEFAULT_MODELS.groq), fetchImpl));
+    const geminiKey = env('GEMINI_API_KEY') ?? env('GOOGLE_API_KEY');
+    if (geminiKey)
+        providers.push(gemini(geminiKey, only(env('GEMINI_MODEL'), DEFAULT_MODELS.gemini), fetchImpl));
+    const coolUntil = new Map(); // a provider whose models ALL just failed is skipped briefly
+    const preferred = new Map(); // the model that last worked, tried first next time
+    async function once(p, model, req) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        try {
+            return { text: await p.call(model, req, ctl.signal), timedOut: false };
+        }
+        catch (err) {
+            const timedOut = ctl.signal.aborted;
+            return { error: timedOut ? `${p.name} (${model}): timed out after ${timeoutMs}ms` : `${err.message} [${model}]`, timedOut };
+        }
+        finally {
+            clearTimeout(timer);
+        }
+    }
     return {
         providers: providers.length,
         async complete(req) {
@@ -81,22 +134,33 @@ export function makeAiClient(opts = {}) {
             // Healthy providers first; ones in their cool-down only as a last resort.
             const ordered = [...providers].sort((a, b) => Number((coolUntil.get(a.name) ?? 0) > now) - Number((coolUntil.get(b.name) ?? 0) > now));
             for (const p of ordered) {
-                const ctl = new AbortController();
-                const timer = setTimeout(() => ctl.abort(), timeoutMs);
-                try {
-                    const text = await p.call(req, ctl.signal);
-                    coolUntil.delete(p.name);
-                    return text;
+                const start = Math.min(preferred.get(p.name) ?? 0, p.models.length - 1);
+                for (let k = 0; k < p.models.length; k++) {
+                    const i = (start + k) % p.models.length;
+                    const r = await once(p, p.models[i], req);
+                    if (r.text !== undefined) {
+                        coolUntil.delete(p.name);
+                        preferred.set(p.name, i);
+                        return r.text;
+                    }
+                    errors.push(r.error);
+                    if (r.timedOut)
+                        break; // a slow provider won't be faster with another model: move on
                 }
-                catch (err) {
-                    errors.push(`${p.name}: ${ctl.signal.aborted ? `timed out after ${timeoutMs}ms` : err.message}`);
-                    coolUntil.set(p.name, Date.now() + 60_000);
-                }
-                finally {
-                    clearTimeout(timer);
-                }
+                coolUntil.set(p.name, Date.now() + 60_000);
             }
             throw new AiUnavailableError(`all AI providers failed (${errors.join(' | ')})`);
+        },
+        async probe() {
+            const out = [];
+            for (const p of providers) {
+                for (const model of p.models) {
+                    const t0 = Date.now();
+                    const r = await once(p, model, { system: 'Reply with the single word OK.', messages: [{ role: 'user', content: 'ping' }], maxTokens: 50, temperature: 0 });
+                    out.push({ provider: p.name, model, ok: r.text !== undefined, ms: Date.now() - t0, detail: r.text !== undefined ? r.text.trim().slice(0, 40) : r.error });
+                }
+            }
+            return out;
         },
     };
 }

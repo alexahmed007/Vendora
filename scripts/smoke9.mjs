@@ -424,4 +424,39 @@ async function dashShop(opts = {}) {
   t = await press(S, /Take orders: OFF/, /./); assert.equal((await getSettings(S.ctx)).aiTakeOrders, true);
   ok('dashboard Settings: delivery fee, payment details, order updates, daily summary, summary hour; Price bands end to end (client’s table → prices, try a price, bad input keeps the saved table, clear); AI “Take orders” toggle');
 }
+// ═══ KI-17 regression: a restart in the middle of a broadcast must not leave it stuck ═══════
+{
+  const S = await shop({ broadcastEnabled: true }); const { notes, notify } = fakeNotes(); const deps = (now) => ({ now: () => now, notify, ...fixed });
+  for (const [k, nm] of [[1, 'A'], [2, 'B'], [3, 'C']]) await bc.addSubscriber(S.ctx, S.cust(k), nm, null, T);
+  await bc.createBroadcast(S.ctx, 'New arrivals this week', T);
+  const [j1, j2, j3] = await bc.listBroadcastJobs(S.ctx); assert.ok(j1 && j2 && j3, 'control: three queued messages');
+  const store = S.ctx.store('bcast_jobs');
+  await store.set(j1.id, { ...j1, state: 'done', finishedAt: T });          // delivered before the crash
+  await store.set(j2.id, { ...j2, state: 'sending', attempts: 1 });         // the process died while sending this one
+  const before = S.sock.sent.length;
+  assert.equal(await bc.recoverStaleBroadcasts(S.ctx, T + 1_000, deps(T + 1_000)), 1, 'exactly the interrupted message is recovered');
+  const after = Object.fromEntries((await bc.listBroadcastJobs(S.ctx)).map((j) => [j.id, j]));
+  assert.equal(after[j2.id].state, 'failed'); assert.match(after[j2.id].error, /Interrupted/); assert.equal(after[j2.id].finishedAt, T + 1_000);
+  assert.equal(after[j3.id].state, 'pending', 'the rest of the broadcast carries on');
+  assert.equal(S.sock.sent.length, before, 'recovery never re-sends (a duplicate looks worse than a miss)');
+  assert.equal(notes.length, 0, 'not finished yet: no summary');
+  assert.equal(await bc.recoverStaleBroadcasts(S.ctx, T + 2_000, deps(T + 2_000)), 0, 'running it again changes nothing');
+  assert.equal((await bc.broadcastTick(S.ctx, deps(T + 60_000))).kind, 'sent');
+  assert.deepEqual(notes.map(([k]) => k), [`bcast-done:${(await bc.listBroadcastJobs(S.ctx))[0].broadcastId}`]);
+  assert.match(notes[0][1], /2 sent, 1 not delivered/, 'the interrupted message is counted as not delivered');
+  ok('KI-17: a message left "sending" by a restart is marked failed (never re-sent), the rest continues, and the broadcast still finishes with an accurate summary');
+}
+{ // the interrupted message was the broadcast's last unfinished work: close it out straight away
+  const S = await shop({ broadcastEnabled: true }); const { notes, notify } = fakeNotes();
+  await bc.addSubscriber(S.ctx, S.cust(1), 'A', null, T); await bc.createBroadcast(S.ctx, 'Restock', T);
+  const [j] = await bc.listBroadcastJobs(S.ctx); await S.ctx.store('bcast_jobs').set(j.id, { ...j, state: 'sending', attempts: 1 });
+  assert.equal(await bc.recoverStaleBroadcasts(S.ctx, T + 1_000, { notify }), 1);
+  assert.equal(notes.length, 1); assert.match(notes[0][1], /0 sent, 1 not delivered/);
+  assert.equal(typeof businessPlugin.onTenantStart, 'function', 'the business plugin runs this recovery when a shop starts');
+  const k = await shop({ broadcastEnabled: true }); await bc.addSubscriber(k.ctx, k.cust(1), 'A', null, T); await bc.createBroadcast(k.ctx, 'Restock', T);
+  const [kj] = await bc.listBroadcastJobs(k.ctx); await k.ctx.store('bcast_jobs').set(kj.id, { ...kj, state: 'sending', attempts: 1 });
+  await businessPlugin.onTenantStart(k.ctx);
+  assert.equal((await bc.listBroadcastJobs(k.ctx))[0].state, 'failed', 'starting the shop recovers it');
+  ok('KI-17: recovering the last unfinished message closes the broadcast with a summary; shop start triggers the recovery');
+}
 console.log(`\n${passed} stage-6 (part 2) checks passed`); process.exit(0);

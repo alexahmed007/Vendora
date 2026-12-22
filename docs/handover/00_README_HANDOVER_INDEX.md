@@ -1,4 +1,4 @@
-# HANDOVER PACKAGE — Reseller Bot (prepared 2026-11-29)
+# HANDOVER PACKAGE — Reseller Bot (updated 2026-12-22, v0.3.4)
 
 Purpose: let a brand-new AI conversation continue the project exactly where this one stopped, without the old conversation.
 
@@ -16,15 +16,13 @@ Purpose: let a brand-new AI conversation continue the project exactly where this
 | NEXT_STAGE_IMPLEMENTATION_GUIDE.md | Step-by-step plan and test scenarios to finish Stage 6 |
 
 ## Code snapshots (separate ZIPs, NOT inside this package)
-- `reseller-core-stage6.zip` — LATEST release (v0.3.0, Stage 6 complete, 119 checks; contains a copy of these docs under `docs/handover/`). Supersedes `reseller-core-stage6-wip.zip`.
-- `reseller-core-deploykit.zip` — last fully verified release (v0.2.0, 88 checks passing).
-- Earlier stage zips (stage1 … stage5.2) were delivered during the conversation and are superseded.
+- `reseller-core-stage6.zip` — LATEST release (v0.3.4, Stage 6 complete + pilot fixes, 128 checks; contains a copy of these docs under `docs/handover/`). Supersedes every earlier zip (stage1 … stage5.2, deploykit, stage6-wip).
 
 ## How to start the new chat
-1. New conversation. 2. Attach HANDOVER_PACKAGE.zip + reseller-core-stage6-wip.zip (+ deploykit zip). 3. Paste the prompt from NEW_CHAT_CONTINUATION_PROMPT.md. 4. The new AI must audit first and report discrepancies before changing anything.
+1. New conversation. 2. Attach HANDOVER_PACKAGE.zip + reseller-core-stage6.zip. 3. Paste the prompt from NEW_CHAT_CONTINUATION_PROMPT.md. 4. The new AI must audit first and report discrepancies before changing anything.
 
-## Status update 2026-12-07
-Stage 6 is finished and released as 0.3.0 (119 fake-socket checks green; five real bugs fixed, listed in CURRENT_PROJECT_STATUS.md). The three lines below describe the earlier 2026-11-29 state and are kept for history.
+## Status update 2026-12-22
+v0.3.4: Baileys 7.2.4, KI-17 fixed, Gemini list refreshed, 128 fake-socket checks green (details in CURRENT_PROJECT_STATUS.md). Stage 6 itself was finished on 2026-12-07 as 0.3.0. The three lines below describe the earlier 2026-11-29 state and are kept for history.
 
 ## Honest status in three lines
 - Verified (fake WhatsApp only): stages 1–5.2 and the Deploy Kit, 88 automated checks; the working tree still passes them.

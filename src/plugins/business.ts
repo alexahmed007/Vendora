@@ -1,4 +1,4 @@
-import { addSubscriber, broadcastTick, isSubscribeRequest, isSubscribed, isUnsubscribe, pruneBroadcasts, removeSubscriber } from '../core/broadcast.js';
+import { addSubscriber, broadcastTick, isSubscribeRequest, isSubscribed, isUnsubscribe, pruneBroadcasts, recoverStaleBroadcasts, removeSubscriber } from '../core/broadcast.js';
 import { cleanJid } from '../core/jid.js';
 import { clearOrderDrafts } from '../core/orderChat.js';
 import { definePlugin } from '../core/plugin.js';
@@ -37,6 +37,11 @@ export default definePlugin({
       await reply(added ? '✅ You’re on the list! I’ll message you about new arrivals now and then. Reply *STOP* anytime to unsubscribe.' : 'You’re already on the list 😊 Reply *STOP* anytime to unsubscribe.');
       return true;
     }
+  },
+
+  async onTenantStart(ctx) {
+    const n = await recoverStaleBroadcasts(ctx);
+    if (n > 0) ctx.log.warn(`${n} broadcast message(s) were interrupted by a restart and are marked failed (not re-sent)`);
   },
 
   schedules: [

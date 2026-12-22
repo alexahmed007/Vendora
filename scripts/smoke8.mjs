@@ -424,12 +424,12 @@ const lastTo = (S, k) => custMsgs(S, k).at(-1) ?? '';
   calls = []; await aiMod.makeAiClient({ env: { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-2.5-flash' }, fetchImpl: mkFetch(() => gem('x'), calls) }).complete(req);
   assert.deepEqual(calls[0].body.generationConfig.thinkingConfig, { thinkingBudget: 0 }); assert.equal(calls[0].body.generationConfig.maxOutputTokens, 300);
   calls = []; const fall = aiMod.makeAiClient({ env: { GEMINI_API_KEY: 'k' }, fetchImpl: mkFetch((u, m) => (m === 'gemini-flash-latest' ? res(404, { error: { message: 'models/gemini-flash-latest is not found' } }) : gem('second model')), calls) });
-  assert.equal(await fall.complete(req), 'second model'); assert.deepEqual(calls.map((c) => c.model), ['gemini-flash-latest', 'gemini-3.5-flash']);
+  assert.equal(await fall.complete(req), 'second model'); assert.deepEqual(calls.map((c) => c.model), ['gemini-flash-latest', 'gemini-3.8-flash']);
   // quoted values for the custom endpoint too; no keys at all is "unavailable"
   assert.equal(aiMod.makeAiClient({ env: { GROQ_API_KEY: '  ', GEMINI_API_KEY: '""' }, fetchImpl: mkFetch(() => ok200('x'), []) }).providers, 0, 'blank or empty-quote values count as no key');
   // probe: every model of every provider, never throws, with the provider's own words
   calls = []; const pr = aiMod.makeAiClient({ env: { GROQ_API_KEY: 'k', GEMINI_API_KEY: 'k' }, fetchImpl: mkFetch((u, m) => (u.includes('groq') ? (m === 'openai/gpt-oss-120b' ? res(404, retired) : ok200('OK')) : res(403, { error: { message: 'API key not valid' } })), calls) });
-  const rs = await pr.probe(); assert.deepEqual(rs.map((r) => [r.provider, r.model, r.ok]), [['groq', 'openai/gpt-oss-120b', false], ['groq', 'openai/gpt-oss-20b', true], ['gemini', 'gemini-flash-latest', false], ['gemini', 'gemini-3.5-flash', false]]);
+  const rs = await pr.probe(); assert.deepEqual(rs.map((r) => [r.provider, r.model, r.ok]), [['groq', 'openai/gpt-oss-120b', false], ['groq', 'openai/gpt-oss-20b', true], ['gemini', 'gemini-flash-latest', false], ['gemini', 'gemini-3.8-flash', false], ['gemini', 'gemini-3.5-flash', false]]);
   assert.match(rs[0].detail, /HTTP 404.*decommissioned/); assert.match(rs[2].detail, /HTTP 403.*API key not valid/); assert.equal(rs[1].detail, 'OK');
   // .ai check in the owner's chat
   const S = await shopD({ aiMode: 'off' }); aiMod.setAiClient(pr);
@@ -442,7 +442,7 @@ const lastTo = (S, k) => custMsgs(S, k).at(-1) ?? '';
   const none = aiMod.makeAiClient({ env: {}, fetchImpl: mkFetch(() => ok200('x'), []) }); aiMod.setAiClient(none);
   await sleep(1000); up(S.sock, [msg({ chat: S.own, fromMe: true, text: '.ai check' })]); await must(() => ownerMsgs(S).some((t) => /No AI key is set on this server/.test(t)));
   aiMod.setAiClient(fakeAi);
-  ok('AI providers: retired models are skipped (Groq gpt-oss-120b → 20b, Gemini latest → 3.5-flash) and the working one remembered; pasted quotes/newlines stripped; reasoning models get room; Gemini 3.x not sent the 2.5-only setting; named models respected; .ai check reports each model with the provider’s own error and a plain-words hint');
+  ok('AI providers: retired models are skipped (Groq gpt-oss-120b → 20b, Gemini latest → 3.8-flash → 3.5-flash) and the working one remembered; pasted quotes/newlines stripped; reasoning models get room; Gemini 3.x not sent the 2.5-only setting; named models respected; .ai check reports each model with the provider’s own error and a plain-words hint');
 }
 
 console.log(`\n${passed} stage-6 checks passed`);

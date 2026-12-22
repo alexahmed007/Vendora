@@ -1,16 +1,18 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-07, after Stage 6)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.3.4)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
 
+**Resolved in 0.3.4:** KI-17 (stale `sending` broadcast jobs are now failed on tenant start; see status), Baileys upgraded to 7.2.4, Gemini model list refreshed.
+
 **New since then (found in the final pass):**
-- **KI-27** AI model names go stale (see status "Pilot round 3"). Defaults are now lists and `.ai check` exists, but every future retirement still needs someone to update `DEFAULT_MODELS` in `core/ai.ts` (check console.groq.com/docs/deprecations and ai.google.dev/gemini-api/docs/deprecations each quarter) unless the owner sets `*_MODEL` themselves. Live behaviour of gpt-oss and the Gemini aliases is unverified.
+- **KI-27** AI model names go stale (see status "Pilot round 3"). Defaults are now lists and `.ai check` exists, but every future retirement still needs someone to update `DEFAULT_MODELS` in `core/ai.ts` (check console.groq.com/docs/deprecations and ai.google.dev/gemini-api/docs/deprecations each quarter) unless the owner sets `*_MODEL` themselves. Live behaviour of gpt-oss and the Gemini aliases is unverified. 2026-12-22 refresh: Gemini list is `gemini-flash-latest`, `gemini-3.8-flash`, `gemini-3.5-flash`; Gemini 4 Argon is deliberately not a default (premium, no free tier).
 - **KI-24** Expiry incident of 2026-12-12→15 (trial still online) root cause unconfirmed, see CURRENT_PROJECT_STATUS.md; hardened in 0.3.2.
 - **KI-25** The shop-only filter is a word list (`lib/shopTalk.ts`) plus item search, not understanding: a real customer whose FIRST message has no shop word and names no item ("Hello", a bare photo, "send details") is ignored until they say something shop-like. The bot cannot tell saved contacts from strangers (Baileys gives no reliable contact list). Possible later: owner-managed "always answer / never answer" numbers.
 - **KI-26** Menu number references in older docs (e.g. "AI screen option 10 = Take orders") are unchanged; the new *Answers* toggle is option 11.
 - **KI-23** The price parser is heuristic. The first pilot found two real misses (resolution "4k", million suffix; both fixed). Expect more with real vendor captions (other abbreviations, "1.3M" written as "1,3M", prices in words). Ask the user to send any caption that came out wrong and add it to smoke8 section B3.
 - **KI-21** Render build failure (TS2322 in message.ts) root cause unconfirmed, see CURRENT_PROJECT_STATUS.md. If it recurs after the user deploys 0.3.0 with `npm ci && npm run build`, ask for the full log including the install step.
-- **KI-22** Baileys 7.2.0 is unverified on real WhatsApp (pairing code, session restore from the database, receiving group/DM messages, sending photos without a thumbnail library).
-- **KI-17** A broadcast job that was `sending` when the process crashed stays `sending` forever (never re-sent, by design, but also never marked failed, so that broadcast never reports completion). Found by reading, not tested. Fix idea: mark stale `sending` jobs `failed` on tick, like posting recovery.
+- **KI-22** Baileys 7.2.4 (upgraded from 7.2.0, which the user did run on Render: build, start, admin link and vendor posting worked) is unverified on real WhatsApp for the rest (pairing code, session restore from the database, receiving group/DM messages, sending photos without a thumbnail library).
+- **KI-17** ✅ RESOLVED in 0.3.4 (`recoverStaleBroadcasts`, smoke9). Original problem: a broadcast job that was `sending` when the process crashed stayed `sending` forever, so that broadcast never reported completion.
 - **KI-18** Owner-only text still derives names from the raw first caption line (queue screen names, `notifyOwner` posting notices, publisher), so it can show the vendor's price. Harmless for the owner; customer-facing text and orders use `captionTitle`.
 - **KI-19** The evening summary marks the day at the first check after `summaryHour`; if nothing has happened yet at that moment and something happens later, there is no summary that day (open orders keep it alive).
 - **KI-20** An item's name shown to customers is the first caption line with prices removed; vendor captions that start with a slogan ("NEW ARRIVAL!!!") give a poor name. A caption-editing/name field was never built.
@@ -45,7 +47,7 @@ Everything below was tested only with simulated messages unless stated.
 3. ⚠️ Real vendor message shapes: album header (`albumMessage`), `fileSha256` presence, forwarded flags, caption variants beyond the 4 screenshots. Price parsing accuracy on real posts.
 4. ⚠️ Posting: media download from stored descriptors (URL expiry ~ unknown), re-sending photos/videos, captions, ordering, pacing tolerated by WhatsApp, status posts being visible (statusJidList behavior), ban/rate-limit behavior.
 5. ⚠️ Group-reply detection (customer quoting a bot post) and status-reply detection (`contextInfo.remoteJid === 'status@broadcast'`).
-6. ⚠️ AI: real model output quality, default model names (`llama-3.3-70b-versatile`, `gemini-2.5-flash`) existence, latency, Pidgin handling, guard false positives.
+6. ⚠️ AI: real model output quality, default model names (now `openai/gpt-oss-120b`, `gemini-flash-latest` / `gemini-3.8-flash`; the old `llama-3.3-70b-versatile` and `gemini-2.5-flash` are retired) existence, latency, Pidgin handling, guard false positives.
 7. ⚠️ `groupFetchAllParticipating` fields (`announce`, participants' `admin`, LID/phoneNumber) on real accounts; memory spike for accounts in many large groups.
 8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory per online session (estimates: ~150 MB base + ~70 MB/session; unmeasured), single-instance rolling deploy behavior.
 9. ⚠️ Broadcast delivery and opt-in flows; order conversation with real customers.
