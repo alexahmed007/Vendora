@@ -1,9 +1,11 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.4.0)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.4.1)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
 
 **New in 0.4.0 (Stage 7):**
-- **KI-28** There is no command to delete a customer and their data (pausing only stops the bot). If a customer asks for deletion, the admin must remove their collections by hand. ONBOARDING.md's terms leave the deletion promise for the admin to fill in. Candidate for Stage 8/9.
+- **KI-28** ✅ RESOLVED in 0.4.1 (`.admin delete`, core/deleteCustomer.ts, core/purge.ts). Payments are kept; backups and AI-provider logs are outside its reach. Original problem: no way to delete a customer's data.
+- **KI-34** The delete purge is tested on the file backend; run it once on a throwaway customer in production and check the database. Empty tables remain for a deleted customer.
+- **KI-35** Deleting signs the device out of WhatsApp best-effort (8 s). If it fails the admin is told to ask the customer to remove the device by hand.
 - **KI-29** Billing, reminders, alerts, activity and notices are tested only with fake sockets and a fake clock. Never run on a real phone. Things only a real run shows: whether a message from the control tenant to a customer who has never chatted with that number is delivered normally; reminder wording; how WhatsApp treats several reminders in a row.
 - **KI-30** A notice to all customers is not resumed after a restart (the admin is told who was reached). Reminders are not affected (they are re-evaluated every run).
 - **KI-31** `PLATFORM_NAME` defaults to "your reseller bot" and `RENEWAL_INFO` is empty, so reminders say "Reply to this message to renew." until the admin sets them.

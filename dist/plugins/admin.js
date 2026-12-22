@@ -3,10 +3,11 @@ import { definePlugin } from '../core/plugin.js';
 import { rssMb } from '../core/memoryGuard.js';
 import { getAdapter } from '../store/pluginStore.js';
 import { noticeAudience, startNotice } from '../core/adminBroadcast.js';
+import { deleteCustomer } from '../core/deleteCustomer.js';
 import { formatPlatformStats, gatherPlatformStats } from '../core/platformStats.js';
 import { billingOverview, extendPlan, fmtDate, listPayments, money, recordPayment, timeLeft } from '../core/billing.js';
 import { createTenant, getTenant, listTenants, patchTenant, planEnded } from '../store/tenants.js';
-import { appCtxFrom, askNumber, askValue, back, go, replace, runApp, stay } from '../ui/appUi.js';
+import { appCtxFrom, askNumber, askValue, back, exit, go, replace, runApp, stay } from '../ui/appUi.js';
 const DAY = 86_400_000;
 const PAGE = 6;
 const HELP = [
@@ -18,6 +19,7 @@ const HELP = [
     '.admin extend <id> <days>',
     '.admin pay <id> <amount> [days=30] [note]   record a payment and extend',
     '.admin billing                                who is ending soon, who has lapsed',
+    '.admin delete <id>                            delete a customer AND their data (asks you to confirm)',
     '.admin stats                                  how busy each customer is (counts only)',
 ].join('\n');
 const asDays = (v) => {
@@ -34,6 +36,14 @@ async function addCustomer(sessions, id, number, label, days) {
 }
 const fmtWhen = (ts) => new Intl.DateTimeFormat('en-GB', { timeZone: config.timeZone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ts));
 const extendCustomer = extendPlan;
+const deletedNote = (r) => [
+    `🗑 Deleted *${r.id}* and everything stored about them (${r.rows} record${r.rows === 1 ? '' : 's'}).`,
+    r.wasRunning
+        ? (r.loggedOut ? 'Their linked device was signed out of WhatsApp.' : '⚠️ I could not sign their device out. Ask them to remove it under WhatsApp → Linked devices.')
+        : 'Their session was not running, so the linked device is still on their phone: ask them to remove it under WhatsApp → Linked devices.',
+    r.keptPayments ? `Kept ${r.keptPayments} payment record${r.keptPayments === 1 ? '' : 's'} (your accounts: amounts and dates only).` : '',
+    'Old database backups still contain their data until you delete those too.',
+].filter(Boolean).join('\n');
 const extendNote = (r, days) => `📅 Extended by ${days} days: runs until ${fmtWhen(r.expiresAt)}.` +
     (r.wasExpired ? (r.started ? ' ▶️ Their session is starting now; if they need to re-link, the pairing code will arrive here.' : ' ⚠️ I couldn’t start their session (at capacity or memory guard closed). Try Start / resume from their page.') : '');
 /** Start or restart a customer. An expired plan is NOT revived by this: extend it first. */
@@ -184,7 +194,7 @@ function adminScreens(sessions) {
                     options.push({ label: '🔁 Restart session', value: 'restart' });
                 options.push({ label: '📅 Extend 7 days', value: 'ext7' }, { label: '📅 Extend 30 days', value: 'ext30' });
                 if (!isControl(t))
-                    options.push({ label: '💳 Record payment', value: 'pay', description: 'Money received: adds the days' });
+                    options.push({ label: '💳 Record payment', value: 'pay', description: 'Money received: adds the days' }, { label: '🗑 Delete customer and data', value: 'delete', description: 'Permanent' });
                 return {
                     title: t.label || t.id,
                     subtitle: `id ${t.id}`,
@@ -231,6 +241,24 @@ function adminScreens(sessions) {
                             return stay('Cancelled.');
                         const r = await recordPayment(sessions, t, { amount, days, note });
                         return stay(`✅ Recorded ${money(r.payment.amount)} from ${t.label || t.id}. ${extendNote(r, days)}`);
+                    }
+                    case 'delete': {
+                        if (isControl(t))
+                            return stay();
+                        const sure = await askValue(app, {
+                            prompt: `⚠️ This permanently deletes *${t.label || t.id}* and everything stored about them: their WhatsApp login, items, orders, leads, settings and customers' numbers. It cannot be undone. Their payment records stay in your accounts.\n\nTo confirm, type their id exactly: *${t.id}*`,
+                            parse: (x) => (x.trim() === t.id ? true : null),
+                            hint: `Type exactly ${t.id} to delete, or *cancel* to stop.`,
+                        });
+                        if (sure === null)
+                            return stay('Cancelled. Nothing was deleted.');
+                        try {
+                            const r = await deleteCustomer(sessions, t.id);
+                            return exit(deletedNote(r)); // the customer's screen no longer exists: end the menu with the summary
+                        }
+                        catch (err) {
+                            return stay(`❌ Could not finish deleting ${t.id}: ${err.message}. Nothing is lost by trying again.`);
+                        }
                     }
                     default:
                         return stay();
@@ -364,6 +392,28 @@ export default definePlugin({
                             return void (await c.replyPrivate(HELP));
                         const r = await recordPayment(sessions, t, { amount, days, note: noteWords.join(' ') });
                         await c.replyPrivate(`${t.id}: ✅ Recorded ${money(r.payment.amount)}. ${extendNote(r, days)}`);
+                        return;
+                    }
+                    case 'delete': {
+                        const [id, word] = a;
+                        const t = id ? await getTenant(id) : null;
+                        if (!t)
+                            return void (await c.replyPrivate(id ? `There is no customer "${id}".` : HELP));
+                        if (isControl(t))
+                            return void (await c.replyPrivate('That is your own control account: it cannot be deleted.'));
+                        if (word !== 'DELETE') {
+                            await c.replyPrivate([
+                                `⚠️ This permanently deletes *${t.label || t.id}* (${t.id}) and everything stored about them: their WhatsApp login, items, orders, leads, settings and customers' numbers. Their payment records stay in your accounts. It cannot be undone.`,
+                                `To go ahead send: .admin delete ${t.id} DELETE`,
+                            ].join('\n\n'));
+                            return;
+                        }
+                        try {
+                            await c.replyPrivate(deletedNote(await deleteCustomer(sessions, t.id)));
+                        }
+                        catch (err) {
+                            await c.replyPrivate(`❌ Could not finish deleting ${t.id}: ${err.message}. Nothing is lost by trying again.`);
+                        }
                         return;
                     }
                     case 'stats': {

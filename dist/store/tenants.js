@@ -36,6 +36,10 @@ export async function createTenant(input) {
     await registry.set(record.id, record);
     return record;
 }
+/** Remove the customer's record. Their data and session must already be gone (see core/deleteCustomer.ts). */
+export async function deleteTenant(id) {
+    await registry.del(id);
+}
 export async function patchTenant(id, patch) {
     await registry.patch(id, patch);
 }

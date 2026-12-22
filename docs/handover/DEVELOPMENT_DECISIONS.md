@@ -81,4 +81,5 @@ IDs are stable references used by the other handover files.
 - **A notice to customers is not resumed after a crash** (a duplicate notice looks worse than a miss; the admin is told who was reached).
 - **Menu numbering is a contract with the tests**: new Home options go between System and Refresh, new customer options are appended. A prompt is cancelled with the word `cancel`.
 - **Free Render instances are not for customers** (they spin down after 15 idle minutes). The docs say so plainly.
-
+- **Deleting a customer is ordered so it can be interrupted and re-run**: pause → remove session (device signed out) → purge → purge again → delete the record last. Every per-tenant table must be listed in `TENANT_NAMESPACES` (core/purge.ts); the test scans the source so the list cannot go stale. Add a table → add it there.
+- **Delete needs a deliberate confirmation**: the exact word `DELETE` (command) or the customer's exact id (menu). Payments are kept (the admin's accounts); say so to the customer.

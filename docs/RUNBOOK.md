@@ -29,6 +29,7 @@ For you, the admin. Everything below is done from your own WhatsApp chat (`.admi
 - **They paid:** `.admin pay <id> <amount> [days=30] [note]`, or `.admin` → Customers → them → 💳 Record payment. It records the money, adds the days and starts them if they had lapsed. An active plan adds on top of its end date; a lapsed plan restarts from today (the lapsed days are not billed). The first payment turns a trial into a monthly plan.
 - **Extend without a payment** (a gift, a goodwill week): `.admin extend <id> <days>`.
 - **Reminders:** 3 days before, 1 day before, and once after a plan ends, from your own number, never between 21:00 and 08:00 (`TIMEZONE`), at most 5 per run, spaced out. Paused customers and the control account are never messaged. Turn them off with `REMINDERS=off`. A reminder is sent once per end date: a payment moves the date and starts a fresh set.
+- **Delete a customer and their data** (they leave, or ask for deletion): `.admin delete <id>` explains what will go and tells you the exact line to send to confirm (`.admin delete <id> DELETE`); or `.admin` → Customers → them → 🗑 Delete customer and data and type their id. It pauses them, signs their linked device out of WhatsApp, empties every table that belongs to them (checked by reading each back) and removes their record. It is permanent. What it does NOT remove: your payment records for them (your accounts: amounts, dates, your note), old database backups, and anything an AI provider already received when the assistant answered their buyers. If the device could not be signed out, tell them to remove it under WhatsApp → Linked devices. If something fails halfway the record stays (paused) and you can simply run the command again.
 - **Pause someone** (non-payment, a dispute): `.admin pause <id>`. `resume` starts them again, but an expired plan must be extended first.
 - **Message everyone** (maintenance, a new feature): `.admin` → 📣 Message customers. It shows you who will get it and asks for `yes`. It goes to live customers, ones waiting to link, and ones who need to re-link; not to paused or expired customers. If the bot restarts while it is sending, the rest are NOT sent: you get a summary of who was reached, so send again to the others.
 
@@ -55,6 +56,7 @@ The database is the platform: customer records, payments, settings, catalogs, or
 4. For the assistant: `.ai check` (in your own chat) must show at least one ✅. Common cause: an AI key out of credit.
 5. For posting: `.menu` → Posting shows whether it is paused (rate limit, repeated failures) and why.
 
-## Known gaps (be honest with customers about these)
-- There is no command yet to delete a customer *and their data*. Pausing stops the bot; their data stays in the database. If a customer asks for deletion you must remove it by hand in the database (their collections are those named after their id). Say so if you promise deletion times.
-- Orders are kept until removed; leads for 30 days; the assistant's own log keeps the last 50 replies; catalog items age out after 30 days.
+## Know what you hold
+- Orders are kept until the customer is deleted; leads for 30 days; the assistant's own log keeps the last 50 replies; catalog items age out after 30 days.
+- Deleting a customer removes all of that (see above), but your **database backups** keep a copy until you delete those backups. Keep backups for a limited time and say so in your terms.
+- Delete leaves an empty table or two behind in the database for that customer (no data, just the empty container).

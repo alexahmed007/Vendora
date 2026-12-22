@@ -121,6 +121,35 @@ export class SessionManager extends EventEmitter {
     this.release(rt);
   }
 
+  /**
+   * Take a tenant down for good (they are being deleted). First sign the linked device out of WhatsApp, best effort,
+   * so it disappears from the customer's "Linked devices" and this server can no longer act as them; then release
+   * the session. `stopping` is set before the logout so the close that follows it is not treated as a failure.
+   */
+  async removeTenant(tenantId: string, logoutTimeoutMs = 8_000): Promise<{ wasRunning: boolean; loggedOut: boolean }> {
+    const rt = this.runtimes.get(tenantId);
+    if (!rt) return { wasRunning: false, loggedOut: false };
+    rt.stopping = true;
+    let loggedOut = false;
+    const sock = rt.ctx.online ? rt.ctx.trySock() : null;
+    if (sock && typeof (sock as { logout?: unknown }).logout === 'function') {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          (sock as { logout: () => Promise<void> }).logout(),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('logout timed out')), logoutTimeoutMs); }),
+        ]);
+        loggedOut = true;
+      } catch (err) {
+        rt.ctx.log.warn(`logout before delete failed: ${(err as Error).message}`);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    this.release(rt);
+    return { wasRunning: true, loggedOut };
+  }
+
   async stopAll(): Promise<void> {
     for (const rt of [...this.runtimes.values()]) this.release(rt);
   }
