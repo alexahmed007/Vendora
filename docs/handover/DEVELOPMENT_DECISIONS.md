@@ -72,3 +72,13 @@ IDs are stable references used by the other handover files.
 - Approved/requested: everything in D-01..D-10, D-25..D-26, Stage 6 ("go to stage 6") including price bands, the deploy kit + pilot, the group picker, the numbered menu swap, admin bootstrap from ADMIN_NUMBER, extension behavior.
 - Suggested by the assistant but NOT yet explicitly approved (treat as proposals): the stage numbering for 7/8, auto-approve for trusted vendors, importing items from vendors' statuses/DMs, logo watermark, perceptual-hash dedupe, renewal reminders, billing tooling, optional web dashboard, per-tenant plugin enable flags, marginal ("tax-bracket") price-band mode.
 - Rejected/dropped: buttons; one deployment per customer; MEGA session download; group order wizard; a global approval of broadcasts without opt-in.
+
+## H. Stage 7 decisions (2026-12-22)
+- **Platform jobs are not tenant plugins.** Reminders and notices are the admin's business, so they run from one process-wide timer (`platformJobs.ts`) and send through the control tenant, not from per-tenant schedules.
+- **Reminders are idempotent by end date.** Markers are stored on the tenant and keyed by the end date they were sent for. Never "send then forget": a payment moves the date and restarts the set. Only the tightest threshold is sent late; an old ending is recorded, not messaged. Quiet hours 21–08 local; nothing is recorded in quiet hours or while the control session is offline, so it is tried again.
+- **An alert that could not be delivered is not counted as sent** (the admin session being down must not swallow the alert for an hour). An "all clear" is sent only for an alert that really went out.
+- **Platform activity shows counts only.** The admin never sees a customer's products, buyers or messages through the platform screens. Revenue is not summed across customers (mixed currencies).
+- **A notice to customers is not resumed after a crash** (a duplicate notice looks worse than a miss; the admin is told who was reached).
+- **Menu numbering is a contract with the tests**: new Home options go between System and Refresh, new customer options are appended. A prompt is cancelled with the word `cancel`.
+- **Free Render instances are not for customers** (they spin down after 15 idle minutes). The docs say so plainly.
+

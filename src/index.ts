@@ -1,9 +1,11 @@
 import http from 'node:http';
 import { config } from './config.js';
+import { AdminAlerts, platformEvents } from './core/alerts.js';
 import { notifyAdmin } from './core/adminNotify.js';
 import { ensureControlTenant } from './core/bootstrap.js';
 import { rssMb, startMemoryGuard } from './core/memoryGuard.js';
 import { PluginHost } from './core/pluginHost.js';
+import { startPlatformJobs } from './core/platformJobs.js';
 import { SessionManager } from './core/sessionManager.js';
 import { announceLinked } from './core/welcome.js';
 import type { TenantContext } from './core/tenantContext.js';
@@ -23,6 +25,7 @@ const sessions = new SessionManager();
 const host = new PluginHost({ sessions });
 
 host.bind(sessions);
+const alerts = new AdminAlerts((text) => notifyAdmin(sessions, text), config.alertCooldownMin * 60_000);
 // Menu taps must be heard on every socket, including after a reconnect.
 sessions.on('socket', (_ctx: TenantContext, sock: any) => registerPromptListener(sock));
 
@@ -49,6 +52,13 @@ sessions.on('online', (ctx: TenantContext) => {
 sessions.on('linked', (ctx: TenantContext) => {
   setTimeout(() => void announceLinked(sessions, ctx).catch((err) => console.warn(`[welcome] ${ctx.id}: ${(err as Error).message}`)), 5_000).unref();
 });
+
+// Problems the admin should hear about without opening anything (each at most once per hour, and a note when it clears).
+sessions.on('reconnecting', (ctx: TenantContext, attempt: number) => {
+  if (attempt >= config.alertReconnectAttempts) void alerts.raise(`reconnect:${ctx.id}`, `⚠️ *${ctx.id}* keeps failing to reconnect (${attempt} tries in a row). If it does not recover, try .admin restart ${ctx.id}.`);
+});
+sessions.on('online', (ctx: TenantContext) => void alerts.recovered(`reconnect:${ctx.id}`, `✅ *${ctx.id}* is back online.`));
+platformEvents.on('ratelimit', (id: string) => void alerts.raise(`ratelimit:${id}`, `🛑 WhatsApp is rate-limiting *${id}*. Their posting is paused for 2 hours to protect the number.`));
 
 sessions.on('halted', async (ctx: TenantContext, why: string) => {
   console.warn(`[halted] ${ctx.id}: ${why}`);
@@ -87,10 +97,20 @@ process.on('unhandledRejection', (err) => console.error('[unhandledRejection]', 
 await host.loadFromDir(new URL('./plugins/', import.meta.url));
 
 startMemoryGuard({
-  onPressure: (under) => sessions.setAdmission(!under),
-  onCritical: () => shutdown(1), // non-zero exit so the host restarts the process
+  onPressure: (under) => {
+    sessions.setAdmission(!under);
+    void (under
+      ? alerts.raise('memory', `🧠 Memory is high (${rssMb()}MB, soft limit ${config.memSoftMb}MB). New sessions are not admitted until it drops.`)
+      : alerts.recovered('memory', `✅ Memory is back under the limit (${rssMb()}MB).`));
+  },
+  onCritical: async () => {
+    // Tell the admin first (briefly: we are about to restart), then shut down. A non-zero exit makes the host restart us.
+    await Promise.race([alerts.raise('memory-critical', `🔴 Memory hit the hard limit (${rssMb()}MB of ${config.memHardMb}MB). Restarting now; customers reconnect on their own.`), new Promise((r) => setTimeout(r, 3_000))]);
+    await shutdown(1);
+  },
 });
 setInterval(() => void sessions.enforcePlans(), config.planSweepMs).unref();
+startPlatformJobs(sessions);
 
 await ensureControlTenant();
 await sessions.startAll();

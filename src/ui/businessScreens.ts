@@ -9,7 +9,7 @@ import { setStock } from '../core/stock.js';
 import type { TenantContext } from '../core/tenantContext.js';
 import { getVendor } from '../core/vendors.js';
 import { parseTierText, describeTiers } from '../lib/tierText.js';
-import { formatMoney, resalePrice } from '../lib/pricingEngine.js';
+import { bandPrice, formatMoney, resalePrice } from '../lib/pricingEngine.js';
 import { captionTitle } from '../lib/productTitle.js';
 import { searchProducts } from '../lib/productSearch.js';
 import { askNumber, askText, askValue, back, go, replace, stay, type ScreenMap } from './appUi.js';
@@ -377,7 +377,7 @@ export const businessScreens: ScreenMap = {
       return {
         title: 'Price bands',
         text: s.priceTiers.length
-          ? `Your markup by vendor price:\n${describeTiers(s.priceTiers, sym).map((l) => `• ${l}`).join('\n')}\nThese replace your flat markup (${s.markupPercent}%). A vendor’s own markup still overrides them.`
+          ? `Your markup by vendor price:\n${describeTiers(s.priceTiers, sym).map((l) => `• ${l}`).join('\n')}\nThese replace your flat markup (${s.markupPercent}%). A vendor’s own markup still overrides them. A dearer item is never priced below a cheaper one, so just above a band’s top the price may stay level until the lower percentage catches up.`
           : `No price bands: every item gets your flat markup (${s.markupPercent}%).\nBands let you add a bigger % on cheap items and a smaller % on expensive ones, or a fixed profit per band (e.g. exactly ₦1,500 on items from ₦1,000 to ₦5,000).`,
         options: [
           { label: '✏️ Set my price bands', value: 'set', description: 'Type them in one message' },
@@ -396,6 +396,7 @@ export const businessScreens: ScreenMap = {
         const rules = rulesFor(s, null);
         const tier = rules.tiers.find((t) => t.upTo === null || c <= t.upTo);
         const price = resalePrice(c, rules);
+        if (price > bandPrice(c, rules)) return stay(`🧮 ${formatMoney(c, s.currencySymbol)} from the vendor → you sell at ${formatMoney(price, s.currencySymbol)} (held level: the band just below sells at that price, and a dearer item is never priced under a cheaper one).`);
         return stay(`🧮 ${formatMoney(c, s.currencySymbol)} from the vendor → you sell at ${formatMoney(price, s.currencySymbol)} (${tier?.addAmount !== undefined ? `+${formatMoney(tier.addAmount, s.currencySymbol)} profit, not rounded` : `+${tier ? tier.markupPercent : rules.markupPercent}%${s.roundingStep ? `, rounded up to ${formatMoney(s.roundingStep, s.currencySymbol)}` : ''}`}).`);
       }
       if (value === 'set') {

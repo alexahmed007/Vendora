@@ -57,8 +57,8 @@ assert.match(tt.parseTierText('1-5000 30\n2-5000 25').error, /same price/); asse
 assert.ok(parsed.notes.some((n) => /between two bands/.test(n)));
 const bands = { ...pe.DEFAULT_RULES, tiers: parsed.tiers, roundingStep: 0 }, rounded = { ...bands, roundingStep: 100 };
 const row = (rules, costs) => costs.map((c) => pe.resalePrice(c, rules));
-assert.deepEqual(row(bands, [1000, 5000, 7000, 7100, 12000, 12100, 19000, 20000, 22000, 50000]), [1300, 6500, 9100, 8875, 15000, 15004, 23560, 24200, 26620, 60500]);
-assert.deepEqual(row(rounded, [5000, 7050, 7100, 12100, 19500, 22000]), [6500, 8900, 8900, 15100, 23600, 26700]);
+assert.deepEqual(row(bands, [1000, 5000, 7000, 7100, 12000, 12100, 19000, 20000, 22000, 50000]), [1300, 6500, 9100, 9100, 15000, 15004, 23560, 24200, 26620, 60500]);
+assert.deepEqual(row(rounded, [5000, 7050, 7100, 12100, 19500, 22000]), [6500, 9100, 9100, 15100, 23600, 26700]);
 const s0 = { markupPercent: 15, priceTiers: parsed.tiers, roundingStep: 100, currencySymbol: '₦', contactLine: '', stripPhrases: [] };
 assert.equal(rulesFor(s0, null).tiers.length, 4); assert.deepEqual(rulesFor(s0, { markupPercent: 10 }).tiers, []); assert.equal(rulesFor(s0, { markupPercent: 10 }).markupPercent, 10);
 const prod = (caption, cost) => ({ id: 'x', rawCaption: caption, cost, manualPrice: null, parsed: [], status: 'posted', vendorChatId: 'v', media: [] });
@@ -445,5 +445,19 @@ const lastTo = (S, k) => custMsgs(S, k).at(-1) ?? '';
   ok('AI providers: retired models are skipped (Groq gpt-oss-120b → 20b, Gemini latest → 3.8-flash → 3.5-flash) and the working one remembered; pasted quotes/newlines stripped; reasoning models get room; Gemini 3.x not sent the 2.5-only setting; named models respected; .ai check reports each model with the provider’s own error and a plain-words hint');
 }
 
+// ═══ KI-07: a dearer vendor item never sells for less than a cheaper one ═══════════════════
+{
+  const sweep = (rules, from, to, step) => { let prev = 0, worst = null; for (let c = from; c <= to; c += step) { const p = pe.resalePrice(c, rules); if (p < prev) worst ??= [c, p, prev]; prev = Math.max(prev, p); } return worst; };
+  assert.equal(sweep(rounded, 500, 60_000, 10), null, 'the client’s table, rounded: no dearer item sells below a cheaper one');
+  assert.equal(sweep(bands, 500, 60_000, 10), null, 'the client’s table, not rounded');
+  const dropping = { ...pe.DEFAULT_RULES, tiers: tt.parseTierText('1000-5000 add 3000\n5001-10000 add 1500\n10001 upward 10%').tiers, roundingStep: 100 };
+  assert.equal(sweep(dropping, 500, 40_000, 10), null, 'exact-profit bands whose profit shrinks are held level too');
+  // the quirk's own numbers
+  assert.deepEqual([7000, 7050, 7100, 7280, 7400].map((c) => pe.resalePrice(c, rounded)), [9100, 9100, 9100, 9100, 9300], 'level at the edge’s price until 25% has caught up, then it follows the table');
+  assert.equal(pe.bandPrice(7050, rounded), 8900, 'the unadjusted band price is still available');
+  // costs the bands already price sensibly are untouched
+  assert.deepEqual([1000, 5000, 12100, 20000, 50000].map((c) => pe.resalePrice(c, bands)), [1300, 6500, 15004, 24200, 60500]);
+  ok('KI-07: a dearer item never sells for less than a cheaper one (client table rounded and not, shrinking exact-profit bands); only the dip just above a band edge changes');
+}
 console.log(`\n${passed} stage-6 checks passed`);
 process.exit(0);

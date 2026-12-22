@@ -31,7 +31,8 @@ export const DEFAULT_RULES: PricingRules = {
   minMargin: 0,
 };
 
-export function resalePrice(cost: number, rules: PricingRules): number {
+/** The price the bands give this exact cost, on its own (before the "never below a cheaper item" rule). */
+export function bandPrice(cost: number, rules: PricingRules): number {
   if (!(cost > 0)) return cost;
   const tier = rules.tiers.find((t) => t.upTo === null || cost <= t.upTo);
   const percent = tier ? tier.markupPercent : rules.markupPercent;
@@ -46,6 +47,19 @@ export function resalePrice(cost: number, rules: PricingRules): number {
   }
   if (price < cost) price = cost;
   return Math.round(price * 100) / 100;
+}
+
+/**
+ * Vendor cost in, selling price out. Bands alone can price a dearer item below a cheaper one: just over a band's
+ * top the percentage drops, so a ₦7,050 item (25%) would sell for less than a ₦7,000 item (30%). A selling price
+ * therefore never falls below what any cheaper band-top sells for: just above an edge the price stays level until
+ * the lower percentage has caught up. Costs the bands already price sensibly are untouched.
+ */
+export function resalePrice(cost: number, rules: PricingRules): number {
+  let price = bandPrice(cost, rules);
+  if (!(cost > 0)) return price;
+  for (const t of rules.tiers) if (t.upTo !== null && t.upTo < cost) price = Math.max(price, bandPrice(t.upTo, rules));
+  return price;
 }
 
 const CURRENCY_SYMBOLS: Record<string, string> = {

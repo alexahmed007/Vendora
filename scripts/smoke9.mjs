@@ -408,6 +408,7 @@ async function dashShop(opts = {}) {
   const { renderProduct } = await import('../dist/core/render.js'); const cur = await getSettings(S.ctx);
   assert.equal(renderProduct(S.kettle, cur, null).price, 10_000, 'vendor ₦8,000 falls in the 25% band: ₦10,000');
   t = await press(S, /Try a price/, /What does the vendor charge/); t = await typeIn(S, '5000', /you sell at ₦6,500 \(\+30%/);
+  t = await press(S, /Try a price/, /What does the vendor charge/); t = await typeIn(S, '7050', /you sell at ₦9,100 \(held level/);
   t = await press(S, /Set my price bands/, /Send your bands/); t = await typeIn(S, 'nonsense', /❌/); assert.equal((await getSettings(S.ctx)).priceTiers.length, 4, 'a bad table never overwrites the saved one');
   t = await press(S, /Clear/, /Cleared/); assert.deepEqual((await getSettings(S.ctx)).priceTiers, []); assert.equal(renderProduct(S.kettle, await getSettings(S.ctx), null).price, 9_600);
   // exact-profit bands through the screen

@@ -5,6 +5,9 @@ without the economy/games and without single-tenant globals.
 
 ## Deploy (Koyeb + MongoDB Atlas)
 - `docs/DEPLOY.md`: step-by-step (database, Koyeb service, env vars, first start, updates, memory).
+- `docs/DEPLOY_RENDER.md`: the same for Render (instance type, health check, overlapping deploys, troubleshooting).
+- `docs/RUNBOOK.md`: day-to-day running: what each alert means, plans and payments, backups, moving hosts, "it's not working".
+- `docs/ONBOARDING.md`: the welcome message and terms (template) for a new customer.
 - `docs/PILOT.md`: the checklist for the first real customer: what to test, safe settings, what to send back.
 - `npm run doctor`: pre-flight check (admin number, time zone, database write/read test, AI key, memory estimate). Run it before every deploy.
 - A configured-but-unreachable database stops the bot (exit 1 with a `[fatal]` line) instead of falling back to local files.
@@ -131,8 +134,8 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `A
 
 ## Tests
     npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
-                # 7 group-picker, 5 deployment, 21 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
-                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen) = 128 checks.
+                # 7 group-picker, 5 deployment, 22 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
+                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) = 141 checks.
                 # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)

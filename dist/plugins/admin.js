@@ -2,6 +2,9 @@ import { config } from '../config.js';
 import { definePlugin } from '../core/plugin.js';
 import { rssMb } from '../core/memoryGuard.js';
 import { getAdapter } from '../store/pluginStore.js';
+import { noticeAudience, startNotice } from '../core/adminBroadcast.js';
+import { formatPlatformStats, gatherPlatformStats } from '../core/platformStats.js';
+import { billingOverview, extendPlan, fmtDate, listPayments, money, recordPayment, timeLeft } from '../core/billing.js';
 import { createTenant, getTenant, listTenants, patchTenant, planEnded } from '../store/tenants.js';
 import { appCtxFrom, askNumber, askValue, back, go, replace, runApp, stay } from '../ui/appUi.js';
 const DAY = 86_400_000;
@@ -13,6 +16,9 @@ const HELP = [
     '.admin list | status',
     '.admin pause|resume|restart <id>',
     '.admin extend <id> <days>',
+    '.admin pay <id> <amount> [days=30] [note]   record a payment and extend',
+    '.admin billing                                who is ending soon, who has lapsed',
+    '.admin stats                                  how busy each customer is (counts only)',
 ].join('\n');
 const asDays = (v) => {
     const n = Number(v);
@@ -27,25 +33,7 @@ async function addCustomer(sessions, id, number, label, days) {
     return tenant;
 }
 const fmtWhen = (ts) => new Intl.DateTimeFormat('en-GB', { timeZone: config.timeZone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ts));
-/**
- * Add `days` to a customer's plan. An active plan keeps its end date and adds on top; a plan that
- * has already run out restarts from NOW (no back-dating: the lapsed days are not billed).
- * A customer whose plan had expired is switched back on and their session starts straight away.
- */
-async function extendCustomer(sessions, t, days) {
-    const now = Date.now();
-    const base = t.expiresAt && t.expiresAt > now ? t.expiresAt : now;
-    const expiresAt = base + days * DAY;
-    const wasExpired = t.status === 'expired';
-    await patchTenant(t.id, { expiresAt, ...(wasExpired ? { status: 'active' } : {}) });
-    const live = sessions.list().find((c) => c.id === t.id);
-    if (live)
-        live.tenant.expiresAt = expiresAt; // a running session learns the new date at once
-    let started = false;
-    if (wasExpired)
-        started = Boolean(await sessions.start({ ...t, expiresAt, status: 'active' }));
-    return { expiresAt, wasExpired, started };
-}
+const extendCustomer = extendPlan;
 const extendNote = (r, days) => `📅 Extended by ${days} days: runs until ${fmtWhen(r.expiresAt)}.` +
     (r.wasExpired ? (r.started ? ' ▶️ Their session is starting now; if they need to re-link, the pairing code will arrive here.' : ' ⚠️ I couldn’t start their session (at capacity or memory guard closed). Try Start / resume from their page.') : '');
 /** Start or restart a customer. An expired plan is NOT revived by this: extend it first. */
@@ -79,6 +67,9 @@ function adminScreens(sessions) {
                         { label: '👥 Customers', value: 'customers', description: 'Open, pause, extend, restart' },
                         { label: '➕ Add customer', value: 'add', description: 'Creates them and sends you a pairing code' },
                         { label: '📊 System', value: 'system' },
+                        { label: '💰 Billing', value: 'billing', description: 'Ending soon, lapsed, payments' },
+                        { label: '📈 Activity', value: 'activity', description: 'Posts, replies and orders per customer' },
+                        { label: '📣 Message customers', value: 'notice', description: 'One notice to every live customer' },
                         { label: '🔄 Refresh', value: 'refresh' },
                     ],
                 };
@@ -88,6 +79,31 @@ function adminScreens(sessions) {
                     return go('customers', { page: 0 });
                 if (value === 'system')
                     return go('system');
+                if (value === 'billing')
+                    return go('billing');
+                if (value === 'activity')
+                    return go('activity');
+                if (value === 'notice') {
+                    const audience = noticeAudience(await listTenants());
+                    if (!audience.length)
+                        return stay('There are no live customers to message yet.');
+                    const text = await askValue(app, {
+                        prompt: `Write the notice for ${audience.length} customer${audience.length === 1 ? '' : 's'} (${audience.map((t) => t.label || t.id).join(', ')}). Up to 600 characters.`,
+                        parse: (t) => (t.length >= 3 && t.length <= 600 ? t : null),
+                        hint: 'Send between 3 and 600 characters, or *cancel* to stop.',
+                    });
+                    if (text === null)
+                        return stay('Cancelled.');
+                    const yes = await askValue(app, { prompt: `This goes to every customer above:\n\n“${text}”\n\nReply *yes* to send, or *cancel* to stop.`, parse: (t) => (t.trim().toLowerCase() === 'yes' ? true : null), hint: 'Reply yes to send, or *cancel* to stop.' });
+                    if (yes === null)
+                        return stay('Cancelled. Nothing was sent.');
+                    const r = await startNotice(sessions, text);
+                    if (r.state === 'busy')
+                        return stay('⏳ A notice is still being sent. Wait for its summary, then send the next one.');
+                    if (r.state === 'none')
+                        return stay('There are no live customers to message yet.');
+                    return stay(`📣 Sending to ${r.count} customer${r.count === 1 ? '' : 's'} in the background, spaced out like any bulk sending (about ${Math.max(1, Math.round((r.count * 30) / 60))} min). A summary arrives here when it is done.`);
+                }
                 if (value !== 'add')
                     return stay();
                 const id = await askValue(app, {
@@ -157,6 +173,7 @@ function adminScreens(sessions) {
                 const t = await getTenant(params.id);
                 if (!t)
                     return { title: 'Customer', text: 'This customer no longer exists.', options: [] };
+                const last = (await listPayments(t.id))[0];
                 const live = sessions.get(t.id);
                 const running = Boolean(live);
                 const options = [];
@@ -166,13 +183,16 @@ function adminScreens(sessions) {
                 if (running)
                     options.push({ label: '🔁 Restart session', value: 'restart' });
                 options.push({ label: '📅 Extend 7 days', value: 'ext7' }, { label: '📅 Extend 30 days', value: 'ext30' });
+                if (!isControl(t))
+                    options.push({ label: '💳 Record payment', value: 'pay', description: 'Money received: adds the days' });
                 return {
                     title: t.label || t.id,
                     subtitle: `id ${t.id}`,
                     text: [
                         `Number: ${t.number}`,
                         `Status: ${t.status} · session ${live?.state ?? 'not running'}`,
-                        `Plan: ${t.plan} · until ${dateOf(t)}`,
+                        `Plan: ${t.plan} · until ${dateOf(t)}${t.expiresAt ? ` (${timeLeft(t)})` : ''}`,
+                        last ? `Last payment: ${money(last.amount)} on ${fmtDate(last.at)} (+${last.days} days${last.note ? `, ${last.note}` : ''})` : '',
                         t.status === 'needs_relink' ? '⚠️ They unlinked the device. Choose Start / resume to get a fresh pairing code.' : '',
                     ].filter(Boolean).join('\n'),
                     options,
@@ -197,10 +217,56 @@ function adminScreens(sessions) {
                         const n = value === 'ext7' ? 7 : 30;
                         return stay(extendNote(await extendCustomer(sessions, t, n), n));
                     }
+                    case 'pay': {
+                        if (isControl(t))
+                            return stay();
+                        const amount = await askNumber(app, `Amount received from ${t.label || t.id} (${config.platformCurrency}, a number)`, 1, 1_000_000_000);
+                        if (amount === null)
+                            return stay('Cancelled.');
+                        const days = await askNumber(app, 'Days it buys (30 = one month)', 1, 3650);
+                        if (days === null)
+                            return stay('Cancelled.');
+                        const note = await askValue(app, { prompt: 'A note, e.g. transfer reference (or send - to skip)', parse: (x) => (x.length <= 120 ? (x === '-' ? '' : x) : null), hint: 'Keep it under 120 characters.' });
+                        if (note === null)
+                            return stay('Cancelled.');
+                        const r = await recordPayment(sessions, t, { amount, days, note });
+                        return stay(`✅ Recorded ${money(r.payment.amount)} from ${t.label || t.id}. ${extendNote(r, days)}`);
+                    }
                     default:
                         return stay();
                 }
             },
+        },
+        billing: {
+            async view() {
+                const o = await billingOverview();
+                const line = (t) => `• ${t.label || t.id}: ${timeLeft(t)} (${dateOf(t)})`;
+                const options = [...o.endingSoon.slice(0, 5), ...o.lapsed.slice(0, 5)].map((t) => ({ label: `${t.label || t.id} · ${timeLeft(t)}`, value: `t:${t.id}`, description: '' }));
+                options.push({ label: '🔄 Refresh', value: 'refresh', description: '' });
+                return {
+                    title: 'Billing',
+                    text: [
+                        `Customers: ${o.customers} (${o.noExpiry} with no end date)`,
+                        `Received in the last 30 days: ${money(o.paid30)} (${o.payments30} payment${o.payments30 === 1 ? '' : 's'})`,
+                        o.endingSoon.length ? `Ending within 7 days:\n${o.endingSoon.slice(0, 5).map(line).join('\n')}` : 'Nobody is ending within 7 days.',
+                        o.lapsed.length ? `Lapsed:\n${o.lapsed.slice(0, 5).map(line).join('\n')}` : 'Nobody has lapsed.',
+                        'Pick a customer to record a payment or extend.',
+                    ].join('\n\n'),
+                    options,
+                };
+            },
+            select(value) {
+                if (value.startsWith('t:'))
+                    return go('customer', { id: value.slice(2) });
+                return stay();
+            },
+        },
+        activity: {
+            async view() {
+                const s = await gatherPlatformStats(sessions);
+                return { title: 'Activity', text: s.customers ? formatPlatformStats(s) : 'No live customers yet.', options: [{ label: '🔄 Refresh', value: 'refresh', description: '' }] };
+            },
+            select: () => stay(),
         },
         system: {
             async view() {
@@ -287,6 +353,32 @@ export default definePlugin({
                             return void (await c.replyPrivate('Unknown customer id.'));
                         const r = await startTenantAgain(sessions, t, sub.toLowerCase() === 'restart');
                         await c.replyPrivate(r === 'started' ? `▶️ ${t.id} started.` : r === 'expired' ? `⏹️ ${t.id}’s plan ended on ${dateOf(t)}. Extend it first: .admin extend ${t.id} 7` : `Could not start ${t.id} (at capacity or memory guard closed). Try .admin status.`);
+                        return;
+                    }
+                    case 'pay': {
+                        const [id, amountText, daysText, ...noteWords] = a;
+                        const t = id ? await getTenant(id) : null;
+                        const amount = Number((amountText ?? '').replace(/,/g, ''));
+                        const days = daysText === undefined ? 30 : Number(daysText);
+                        if (!t || isControl(t) || !(amount > 0) || !Number.isInteger(days) || days < 1 || days > 3650)
+                            return void (await c.replyPrivate(HELP));
+                        const r = await recordPayment(sessions, t, { amount, days, note: noteWords.join(' ') });
+                        await c.replyPrivate(`${t.id}: ✅ Recorded ${money(r.payment.amount)}. ${extendNote(r, days)}`);
+                        return;
+                    }
+                    case 'stats': {
+                        const s = await gatherPlatformStats(sessions);
+                        await c.replyPrivate(s.customers ? `*Activity*\n${formatPlatformStats(s)}` : 'No live customers yet.');
+                        return;
+                    }
+                    case 'billing': {
+                        const o = await billingOverview();
+                        const line = (t) => `• ${t.id}: ${timeLeft(t)} (${dateOf(t)})`;
+                        await c.replyPrivate([
+                            `*Billing* · ${o.customers} customers · ${money(o.paid30)} received in 30 days (${o.payments30})`,
+                            o.endingSoon.length ? `Ending within 7 days:\n${o.endingSoon.map(line).join('\n')}` : 'Nobody is ending within 7 days.',
+                            o.lapsed.length ? `Lapsed:\n${o.lapsed.map(line).join('\n')}` : 'Nobody has lapsed.',
+                        ].join('\n\n'));
                         return;
                     }
                     case 'extend': {

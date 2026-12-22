@@ -17,6 +17,8 @@ export interface TenantRecord {
   sudo: string[];
   /** Set the first time this customer's session connects, so the welcome message is sent only once. */
   welcomedAt?: number;
+  /** Renewal reminders already sent for THIS end date (a new end date, e.g. after a payment, starts afresh). */
+  reminded?: { for: number; sent: string[]; fails?: number };
 }
 
 const registry = createStore('core').table!('tenants');

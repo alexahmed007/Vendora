@@ -43,6 +43,21 @@ export const config = {
     // Broadcast pacing (seconds between two messages)
     broadcastGapMinSec: num(process.env.BROADCAST_GAP_MIN_SEC, 30),
     broadcastGapMaxSec: num(process.env.BROADCAST_GAP_MAX_SEC, 90),
+    // The platform business: the admin's own customers (plans, payments, renewal reminders)
+    platformName: process.env.PLATFORM_NAME || 'your reseller bot',
+    platformCurrency: process.env.PLATFORM_CURRENCY || '₦',
+    /** How a customer pays; appears at the end of every renewal reminder. */
+    renewalInfo: (process.env.RENEWAL_INFO || '').trim(),
+    remindersEnabled: (process.env.REMINDERS || 'on').toLowerCase() !== 'off',
+    reminderQuietStart: num(process.env.REMINDER_QUIET_START, 21),
+    reminderQuietEnd: num(process.env.REMINDER_QUIET_END, 8),
+    reminderGapMinSec: num(process.env.REMINDER_GAP_MIN_SEC, 20),
+    reminderGapMaxSec: num(process.env.REMINDER_GAP_MAX_SEC, 40),
+    reminderMaxPerRun: num(process.env.REMINDER_MAX_PER_RUN, 5),
+    platformJobMs: num(process.env.PLATFORM_JOB_MS, 15 * 60_000),
+    // Alerts to the admin: a customer failing to reconnect this many times in a row, and how often the same alert may repeat
+    alertReconnectAttempts: num(process.env.ALERT_RECONNECT_ATTEMPTS, 5),
+    alertCooldownMin: num(process.env.ALERT_COOLDOWN_MIN, 60),
     // Capacity
     maxSessions: num(process.env.MAX_SESSIONS, 3),
     sessionStartStaggerMs: num(process.env.SESSION_START_STAGGER_MS, 4000),

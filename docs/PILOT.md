@@ -34,7 +34,7 @@ Stages 3 to 5 have only been tested with simulated messages. Expect surprises, a
 4. A friend replies to a post in her test group, and to her status.
 
 ## Day 4: orders, stock, reports (stage 6, never yet tried on a real phone)
-1. Settings → Price bands: paste her table; check three real vendor items against a hand calculation. Ask her whether the stepped edges are acceptable (₦7,000 sells at ₦9,100 but ₦7,100 at ₦8,900).
+1. Settings → Price bands: paste her table; check three real vendor items against a hand calculation. Tell her how the edges behave: a dearer item never sells for less than a cheaper one, so just above a band's top the price stays level for a short stretch (with her table, costs ₦7,000 to ₦7,280 all sell at ₦9,100) before the lower percentage takes over. Ask her whether that is acceptable.
 2. Set Delivery fee and Payment details. AI mode *always*, friend's phone: place a full order (quantity, name, address, yes). Check her private notice, `.orders`, and the stock count.
 3. Mark paid / delivered; the friend should receive the update messages.
 4. Stock: set 1 on an item, order it, watch it sell out; cancel the order and watch it come back.

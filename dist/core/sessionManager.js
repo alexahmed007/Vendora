@@ -17,6 +17,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  *   'linked'      (ctx)        connected for the first time ever (fires once per customer)
  *   'closed'      (ctx, code)  connection dropped
  *   'pairingCode' (ctx, code)  show this to the customer to link their number
+ *   'reconnecting'(ctx, attempt) connection lost, trying again (attempts since the last good connection)
  *   'halted'      (ctx, why)   session stopped and will NOT auto-reconnect
  *   'released'    (ctx)        runtime removed (stop, halt or shutdown): clean up per-tenant timers
  */
@@ -317,6 +318,7 @@ export class SessionManager extends EventEmitter {
         const base = Math.min(60_000, 1_000 * 2 ** Math.min(rt.retries, 6));
         const delay = base / 2 + Math.random() * (base / 2); // jitter so tenants don't reconnect in lockstep
         rt.ctx.log.info(`reconnecting in ${Math.round(delay / 1000)}s (attempt ${rt.retries})`);
+        this.emit('reconnecting', rt.ctx, rt.retries);
         this.schedule(rt, delay);
     }
     schedule(rt, delayMs) {

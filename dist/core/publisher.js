@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { canSendNow, dailyLimit, localParts, nextGapMs } from '../lib/postingPolicy.js';
+import { platformEvents } from './alerts.js';
 import { buildStatusAudience } from './audience.js';
 import { getProduct, listProducts, saveProduct } from './catalog.js';
 import { addJobs, countSent, getMeta, jobsForProduct, listJobs, patchMeta, recordSent, saveJob, sentOn, } from './queue.js';
@@ -162,6 +163,7 @@ export async function runOnce(ctx, deps) {
             job.notBefore = now + 30 * 60_000;
             consecutive++;
             pausedUntil = now + 2 * 3_600_000;
+            platformEvents.emit('ratelimit', ctx.id);
             await notify(ctx, 'ratelimit', `🛑 WhatsApp is slowing your account down (rate limit). I've paused posting for 2 hours to protect your number. Consider lowering your daily limit in .menu → Posting → Limits.`);
         }
         else if (e.kind === 'transient') {

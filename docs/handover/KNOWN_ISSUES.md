@@ -1,6 +1,16 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.3.4)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.4.0)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
+
+**New in 0.4.0 (Stage 7):**
+- **KI-28** There is no command to delete a customer and their data (pausing only stops the bot). If a customer asks for deletion, the admin must remove their collections by hand. ONBOARDING.md's terms leave the deletion promise for the admin to fill in. Candidate for Stage 8/9.
+- **KI-29** Billing, reminders, alerts, activity and notices are tested only with fake sockets and a fake clock. Never run on a real phone. Things only a real run shows: whether a message from the control tenant to a customer who has never chatted with that number is delivered normally; reminder wording; how WhatsApp treats several reminders in a row.
+- **KI-30** A notice to all customers is not resumed after a restart (the admin is told who was reached). Reminders are not affected (they are re-evaluated every run).
+- **KI-31** `PLATFORM_NAME` defaults to "your reseller bot" and `RENEWAL_INFO` is empty, so reminders say "Reply to this message to renew." until the admin sets them.
+- **KI-32** Which Render plan the user runs on is unknown. A Free web service spins down after 15 minutes without inbound traffic (Render docs) and would take every customer offline.
+- **KI-33** Revenue is not summed across customers on the Activity screen on purpose (customers may use different currencies); the Billing screen sums only the admin's own payments, in `PLATFORM_CURRENCY`.
+
+**Resolved in 0.3.5:** KI-07 (prices are monotonic; Baileys 7.2.4 confirmed on a real phone, so KI-22's basics are verified).
 
 **Resolved in 0.3.4:** KI-17 (stale `sending` broadcast jobs are now failed on tenant start; see status), Baileys upgraded to 7.2.4, Gemini model list refreshed.
 
@@ -29,7 +39,7 @@ Nothing here is invented to look complete. Items marked ❓ are uncertain; items
 - **KI-06** `scripts/smoke5.mjs` helper `shop()` pins `aiTakeOrders:false` and sets env `AI_CUSTOMER_HOURLY_CAP=4`; the default of `aiCustomerHourlyCap` was changed 10 -> 20 for the order wizard. Order-taking behavior must be tested in the new suite with `aiTakeOrders:true`.
 
 ## 2. Design quirks / unresolved design decisions
-- **KI-07 Stepped price bands are non-monotonic at band edges.** With the client's table and round-up-to-₦100: cost ₦7,000 -> ₦9,100 but cost ₦7,100 -> ₦8,900 (a more expensive vendor item sells for less). Similar but milder at other edges (12,000 -> 15,000; 12,100 -> 15,100 OK). Also prices between bands (7,001–7,099; 12,001–12,099; 19,001–19,999) use the NEXT band (lower %). NOT yet raised with the client. Options: keep as is; "marginal/tax-bracket" mode (monotonic); or move edge costs. ❓ needs the user/client's decision.
+- **KI-07** ✅ RESOLVED in 0.3.5. A selling price is never below what any cheaper band-top sells at (`resalePrice` in lib/pricingEngine.ts; `bandPrice` is the raw per-cost price). With the client's table, costs ₦7,000–₦7,280 all sell at ₦9,100. A "marginal" mode was rejected (it would cut every price above the first band). Still to tell the client. Original problem: ₦7,000 → ₦9,100 but ₦7,100 → ₦8,900, and costs between bands used the next band's lower %.
 - **KI-08** Stock is reserved at order CREATION (pending), not at payment. Alternative (reserve at paid) not discussed. ❓
 - **KI-09** `paymentInfo` is auto-sent to the customer after an order is confirmed whenever it is set (even before the owner confirms availability). Default empty. ❓ whether to require owner approval first.
 - **KI-10** Order drafts (in-progress conversations) live in memory (30 min TTL) and are lost on restart.

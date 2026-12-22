@@ -194,7 +194,9 @@ await assert.rejects; // (silence lint)
   const ctx2 = mkCtx(); await addTarget(ctx2, 'A@g.us', 'A'); const pr = mkProduct(); await saveProduct(ctx2, pr); await pub.enqueueProduct(ctx2, pr.id);
   notices.length = 0; t = NOON;
   const limited = { ...okSender, sendGroup: async () => { throw new PostError('WhatsApp rate limit', 'ratelimit'); } };
+  const { platformEvents } = await import('../dist/core/alerts.js'); const limitedIds = []; platformEvents.once('ratelimit', (id) => limitedIds.push(id));
   assert.equal((await pub.runOnce(ctx2, deps({ now: () => t, sender: limited }))).kind, 'retry');
+  assert.deepEqual(limitedIds, [ctx2.id], 'the platform hears which customer was rate-limited (the admin is alerted from this)');
   const m = await q.getMeta(ctx2); assert.equal(m.pausedUntil, t + 2 * 3_600_000);
   assert.ok(notices.some((n) => n.key === 'ratelimit' && /rate limit/i.test(n.text)));
   assert.equal((await pub.runOnce(ctx2, deps({ now: () => t + 3_600_000 }))).reason, 'cooldown');
