@@ -1,11 +1,11 @@
 # NEW CHAT CONTINUATION PROMPT
 
-> **Updated 2026-12-22: v0.4.1 (`reseller-core-stage7.zip`, 146 checks).** Stages 6 and 7 are done; pilot rounds 1–3 are fixed; Baileys is 7.2.4; KI-17, KI-07 and KI-28 (delete a customer) are fixed; self-serve onboarding has been explained to the user but not built. The old STEP 2 text is gone: after STEP 1 (expect 10/18/16/17/15/7/5/22/19/7/5/5 checks), ask the user which of: pilot findings, telling the client how price bands behave just above a band edge (KI-07, now fixed: prices are monotonic), live-AI checks on a real phone (KI-27), or a proposed Stage 8+ item. Do not build Stages 8–9 without confirmation.
+> **Updated 2026-12-22: v0.5.0 (`reseller-core-stage8.zip`, 163 checks).** Stages 6, 7 and 8 are done; pilot rounds 1–3 are fixed; Baileys is 7.2.4; KI-17, KI-07 and KI-28 (delete a customer) are fixed; self-serve onboarding has been explained to the user but not built. The old STEP 2 text is gone: after STEP 1 (expect 10/18/16/17/15/7/5/22/19/7/5/5/7/5/5 checks), ask the user which of: pilot findings, telling the client how price bands behave just above a band edge (KI-07, now fixed: prices are monotonic), live-AI checks on a real phone (KI-27), or something from Stage 9 / the parked list (watermark and image-duplicate detection, needing a decision). Do not build Stage 9 or the parked items without confirmation.
 
 HOW TO USE: start a new Claude conversation, attach these files, then paste everything inside the box below as your first message.
 Attach (in order of importance):
 1. `HANDOVER_PACKAGE.zip` (all the .md handover documents)
-2. `reseller-core-stage7.zip` (LATEST code, v0.3.4; the source of truth)
+2. `reseller-core-stage8.zip` (LATEST code, v0.3.4; the source of truth)
 (The old MEGA-MDX source is NOT needed for the next task; keep it for reference.)
 
 ```text
@@ -15,18 +15,18 @@ PROJECT: "Reseller Bot" (npm package `reseller-bot`, folder `reseller-core`; the
 
 WHAT YOU RECEIVED
 - HANDOVER_PACKAGE.zip: 00_README_HANDOVER_INDEX.md, MASTER_PROJECT_HANDOVER.md, CURRENT_PROJECT_STATUS.md, ARCHITECTURE.md, DEVELOPMENT_DECISIONS.md, KNOWN_ISSUES.md, DEVELOPMENT_ROADMAP.md, MASTER_TODO.md, NEXT_STAGE_IMPLEMENTATION_GUIDE.md.
-- reseller-core-stage7.zip: the latest source tree, v0.3.4 (also contains the same docs under docs/handover/).
+- reseller-core-stage8.zip: the latest source tree, v0.3.4 (also contains the same docs under docs/handover/).
 If any attachment is missing, ask me for it; never recreate completed work from scratch.
 
 STEP 1 — AUDIT FIRST (no code changes)
 1. Read ALL handover documents in this order: CURRENT_PROJECT_STATUS, MASTER_PROJECT_HANDOVER, ARCHITECTURE, DEVELOPMENT_DECISIONS, KNOWN_ISSUES, DEVELOPMENT_ROADMAP, MASTER_TODO, NEXT_STAGE_IMPLEMENTATION_GUIDE.
 2. Unzip the latest code. Install and build: `npm install` (the repo has .npmrc legacy-peer-deps; add `--omit=optional` to skip native DB drivers; if npm crashes with "Cannot read properties of null (reading 'edgesOut')" use `npm install --legacy-peer-deps --omit=optional --no-package-lock`), `npm run build`.
-3. Run every suite (`npm test`, or `rm -rf data; node scripts/smoke.mjs` … `smoke9.mjs`). Expected: smoke 10, smoke2 18, smoke3 16, smoke4 17, smoke5 15, smoke6 7, smoke7 5, smoke8 22, smoke9 19, smoke10 7, smoke11 5, smoke12 5 = 146 checks, all passing.
+3. Run every suite (`npm test`, or `rm -rf data; node scripts/smoke.mjs` … `smoke9.mjs`). Expected: smoke 10, smoke2 18, smoke3 16, smoke4 17, smoke5 15, smoke6 7, smoke7 5, smoke8 22, smoke9 19, smoke10 7, smoke11 5, smoke12 5, smoke13 7, smoke14 5, smoke15 5 = 163 checks, all passing.
 4. Cross-check the documents against the real files (file list, commands, settings defaults in src/core/settings.ts, Home/Settings/AI menu numbering, plugins loaded, env vars in src/config.ts vs .env.example, package.json scripts/version).
 5. Reply to me with an AUDIT REPORT containing: (a) test results vs expected; (b) every discrepancy between docs and code; (c) anything in the docs you believe is wrong or unverifiable; (d) the exact next task as you understand it; (e) any missing information. Then proceed with the next task unless a discrepancy makes that unsafe. Ask me at most ONE question at a time, and only if truly needed.
 
 STEP 2 — THE NEXT TASK
-There is no pre-approved build task. After the audit report, ask me ONE question: which of (a) pilot findings I bring, (b) how I tell my client about the price-band behaviour near band edges (KI-07 is fixed: prices are monotonic), (c) trying Stage 7 (payments, reminders, alerts, notices) and live AI on a real phone, or (d) a Stage 8+ proposal from DEVELOPMENT_ROADMAP.md.
+There is no pre-approved build task. After the audit report, ask me ONE question: which of (a) pilot findings I bring, (b) how I tell my client about the price-band behaviour near band edges (KI-07 is fixed: prices are monotonic), (c) trying Stages 7 and 8 (payments, reminders, alerts, notices, auto-approve, multi-item orders, Status/DM vendors) and live AI on a real phone, or (d) a Stage 9 or parked item from DEVELOPMENT_ROADMAP.md.
 
 NON-NEGOTIABLE RULES (full list in DEVELOPMENT_DECISIONS.md)
 - Preserve the existing architecture and completed stages (1, 2, 3, 4, 5 incl. 2.x/3.1/4.1/5.1/5.2, Deploy Kit). Do not rebuild or rewrite them. Make surgical changes.

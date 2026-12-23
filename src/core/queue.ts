@@ -38,10 +38,10 @@ const sentIndex = (ctx: TenantContext) => ctx.store('sent_index');
 
 export const newJobId = (): string => `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-export async function addJobs(ctx: TenantContext, productId: string, targets: JobTarget[], now = Date.now()): Promise<PostJob[]> {
+export async function addJobs(ctx: TenantContext, productId: string, targets: JobTarget[], now = Date.now(), notBefore = now): Promise<PostJob[]> {
   const created: PostJob[] = [];
   for (const target of targets) {
-    const job: PostJob = { id: newJobId(), productId, target, state: 'pending', attempts: 0, notBefore: now, createdAt: now + created.length };
+    const job: PostJob = { id: newJobId(), productId, target, state: 'pending', attempts: 0, notBefore, createdAt: now + created.length };
     await jobs(ctx).set(job.id, job);
     created.push(job);
   }

@@ -31,6 +31,15 @@ export interface TenantSettings {
   quietStart: number;
   quietEnd: number;
 
+  /** Most items waiting to be posted (approved or queued) before auto-approve stops adding more, so a big dump from a trusted vendor cannot go stale in a long queue. */
+  autoApproveMaxPending: number;
+  /** Your own lines before and after every caption. Placeholders: {price} {brand} {contact}. Empty = none. */
+  captionHeader: string;
+  captionFooter: string;
+
+  /** Also read vendors' Status posts and direct messages (only from people you add by number). Off by default. */
+  intakeStatusDm: boolean;
+
   // ── AI customer care ──
   /** off: never replies · away: steps in when you don't answer (or you're closed) · always: answers every customer */
   aiMode: 'off' | 'away' | 'always';
@@ -89,6 +98,10 @@ export const DEFAULT_SETTINGS: TenantSettings = {
   gapMaxSec: 120,
   quietStart: 23,
   quietEnd: 6,
+  autoApproveMaxPending: 30,
+  intakeStatusDm: false,
+  captionHeader: '',
+  captionFooter: '',
   aiMode: 'off',
   aiReplyInGroups: true,
   aiReplyToStatus: true,

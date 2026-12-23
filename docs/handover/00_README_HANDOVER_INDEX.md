@@ -1,4 +1,4 @@
-# HANDOVER PACKAGE — Reseller Bot (updated 2026-12-22, v0.4.1)
+# HANDOVER PACKAGE — Reseller Bot (updated 2026-12-22, v0.5.0, Stage 8)
 
 Purpose: let a brand-new AI conversation continue the project exactly where this one stopped, without the old conversation.
 
@@ -16,7 +16,7 @@ Purpose: let a brand-new AI conversation continue the project exactly where this
 | NEXT_STAGE_IMPLEMENTATION_GUIDE.md | Step-by-step plan and test scenarios to finish Stage 6 |
 
 ## Code snapshots (separate ZIPs, NOT inside this package)
-- `reseller-core-stage7.zip` — LATEST release (v0.4.1, Stage 7 complete + delete-customer, 146 checks; contains a copy of these docs under `docs/handover/`). Supersedes every earlier zip (stage1 … stage5.2, deploykit, stage6-wip).
+- `reseller-core-stage8.zip` — LATEST release (v0.5.0, Stage 8 complete, 163 checks; contains a copy of these docs under `docs/handover/`). Supersedes every earlier zip (stage1 … stage5.2, deploykit, stage6-wip).
 
 ## How to start the new chat
 1. New conversation. 2. Attach HANDOVER_PACKAGE.zip + reseller-core-stage6.zip. 3. Paste the prompt from NEW_CHAT_CONTINUATION_PROMPT.md. 4. The new AI must audit first and report discrepancies before changing anything.

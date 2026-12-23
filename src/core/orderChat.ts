@@ -1,4 +1,4 @@
-import { advanceDraft, nudgeText, startDraft, summaryText, type Draft, type FlowEnv } from '../lib/orderFlow.js';
+import { advanceDraft, linesOf, nudgeText, shortage, startDraft, summaryText, type Draft, type FlowEnv } from '../lib/orderFlow.js';
 import { formatMoney } from '../lib/pricingEngine.js';
 import type { Inquiry } from './aicare.js';
 import { orderLinesText, placeOrder } from './orders.js';
@@ -47,7 +47,7 @@ export interface OrderTurn {
 export interface OrderInput {
   text: string;
   /** The item the customer means, when known. */
-  item: { productId: string; title: string; unitPrice: number | null; stock: number | null; soldOut: boolean } | null;
+  item: { productId: string; title: string; unitPrice: number | null; stock: number | null; soldOut: boolean; /** Named in THIS message (or by replying to a post), not merely remembered from earlier: only such an item can be added to an open order. */ fresh: boolean } | null;
   /** The customer is saying yes to something the assistant just offered. */
   startsOrder: boolean;
   settings: TenantSettings;
@@ -66,7 +66,7 @@ export async function orderTurn(ctx: TenantContext, q: Inquiry, i: OrderInput): 
       slot.nudge = true;
       return { reply: null, nudge: nudgeText(slot.draft) };
     }
-    const r = advanceDraft(slot.draft, i.text, env);
+    const r = advanceDraft(slot.draft, i.text, env, i.item?.fresh ? i.item : null);
     if (r.event === 'cancelled' || r.event === 'handoff') {
       mapOf(ctx).delete(key);
       return { reply: r.reply, reason: r.event === 'cancelled' ? 'order-cancelled' : 'order-handoff', nudge: '' };
@@ -92,19 +92,20 @@ async function confirmOrder(ctx: TenantContext, q: Inquiry, slot: Slot, env: Flo
   const fee = d.address === 'Pickup' ? 0 : env.deliveryFee;
   const placed = await placeOrder(ctx, {
     customerId: q.customerId, customerName: d.name, phone: q.customerPhone, chatId: q.chatId,
-    lines: [{ productId: d.productId, title: d.title, qty: d.qty, unitPrice: d.unitPrice }],
+    lines: linesOf(d).map((l) => ({ productId: l.productId, title: l.title, qty: l.qty, unitPrice: l.unitPrice })),
     deliveryFee: fee, address: d.address, source: 'ai',
   }, i.now);
 
   if (!placed.ok) {
-    // someone else took the stock while this customer was typing
-    if (placed.available > 0) {
-      slot.draft = { ...d, step: 'qty', stock: placed.available, strikes: 0 };
+    // someone else took stock while this customer was typing: ask again for that item, or carry on without it
+    const again = shortage(d, placed.productId, placed.available, env);
+    if (again) {
+      slot.draft = again.draft!;
       slot.at = i.now;
-      return { reply: `Sorry, only ${placed.available} ${placed.available === 1 ? 'is' : 'are'} left now. Reply with ${placed.available} or less, or *cancel*.`, reason: 'order-noroom', nudge: '' };
+      return { reply: again.reply, reason: placed.available > 0 ? 'order-noroom' : 'order-step', nudge: '' };
     }
     mapOf(ctx).delete(key);
-    return { reply: `Sorry, the ${d.title} just sold out 🙏 I’ve let the owner know.`, reason: 'order-soldout', nudge: '' };
+    return { reply: `Sorry, the ${placed.title} just sold out 🙏 I’ve let the owner know.`, reason: 'order-soldout', nudge: '' };
   }
 
   mapOf(ctx).delete(key);
@@ -113,7 +114,7 @@ async function confirmOrder(ctx: TenantContext, q: Inquiry, slot: Slot, env: Flo
   await notifyOwner(ctx, `order:${o.id}`,
     `🛒 *New order #${o.number}*\n${orderLinesText(o)} · ${money(o.subtotal)}${o.deliveryFee ? ` + delivery ${money(o.deliveryFee)}` : ''} = *${money(o.total)}*\n` +
     `Customer: ${o.customerName}${q.customerPhone ? ` (+${q.customerPhone})` : ''}\nAddress: ${o.address}${q.customerPhone ? `\nReply to them: https://wa.me/${q.customerPhone}` : ''}\nManage it: .menu → Orders`);
-  for (const title of placed.soldOut) await notifyOwner(ctx, `soldout:${d.productId}`, `📦 *${title}* is now sold out (stock reached 0).`);
+  for (const title of placed.soldOut) await notifyOwner(ctx, `soldout:${title}`, `📦 *${title}* is now sold out (stock reached 0).`);
 
   const pay = i.settings.paymentInfo.trim();
   const reply = `✅ *Order #${o.number} received!*\n${orderLinesText(o)} · Total *${money(o.total)}*.\n` + (pay ? `\n💳 Payment details:\n${pay}\n\nSend your payment screenshot here once done, and the owner will confirm.` : 'The owner will confirm availability and send you the payment details shortly.');
