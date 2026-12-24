@@ -1,4 +1,6 @@
 import { chatKey } from '../core/jid.js';
+import { downloadMedia, throughMediaGate } from '../core/mediaDownload.js';
+import { mediaOf } from '../lib/mediaInfo.js';
 import { plainTextOf, promptMenu, quotedIdOf, renderAsk, senderOf, warnOnce } from './menuSession.js';
 export const appCtxFrom = (m) => ({
     ctx: m.ctx,
@@ -165,6 +167,68 @@ export async function askValue(app, o) {
         }
     }
     return null;
+}
+/**
+ * Ask for a photo and wait for the owner to send one as a normal image message in this chat (or as a swipe-reply
+ * to the question). "cancel" stops. Returns the photo's bytes, or null on cancel, timeout, or a failed download.
+ */
+export async function askImage(app, prompt, opts = {}) {
+    const timeoutMs = opts.timeoutMs ?? 2 * 60_000;
+    const allowed = new Set(app.userIds);
+    let sock;
+    try {
+        sock = app.ctx.getSock();
+    }
+    catch {
+        return null;
+    }
+    const question = [`🖼️ ${prompt}`, '┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄', '↩️ _Reply to this message with a photo_', 'Send *cancel* to stop'].join('\n');
+    const sent = await sock.sendMessage(app.chatId, { text: question }, app.message ? { quoted: app.message } : undefined);
+    const promptId = sent?.key?.id;
+    const here = chatKey(sock, app.chatId);
+    const picked = await new Promise((resolve) => {
+        const done = (v) => {
+            clearTimeout(timer);
+            sock.ev.off('messages.upsert', onUpsert);
+            if (app.cancelAsk === cancel)
+                app.cancelAsk = undefined;
+            resolve(v);
+        };
+        const cancel = () => done(null);
+        app.cancelAsk = cancel;
+        const onUpsert = (upsert) => {
+            if (upsert?.type !== 'notify')
+                return;
+            for (const msg of upsert.messages ?? []) {
+                if (!msg?.message)
+                    continue;
+                if (!allowed.has(senderOf(sock, msg)))
+                    continue;
+                const body = msg.message?.ephemeralMessage?.message ?? msg.message?.viewOnceMessage?.message ?? msg.message?.viewOnceMessageV2?.message ?? msg.message;
+                const quoted = promptId !== undefined && quotedIdOf(body) === promptId;
+                if (!quoted && chatKey(sock, msg.key?.remoteJid) !== here)
+                    continue;
+                const text = plainTextOf(body)?.trim();
+                if (text && /^cancel$/i.test(text))
+                    return done(null);
+                const media = mediaOf(body);
+                if (media?.type === 'image')
+                    return done(media);
+            }
+        };
+        const timer = setTimeout(() => done(null), timeoutMs);
+        timer.unref();
+        sock.ev.on('messages.upsert', onUpsert);
+    });
+    if (!picked)
+        return null;
+    try {
+        return await throughMediaGate(() => (opts.download ?? downloadMedia)(picked));
+    }
+    catch {
+        await app.ctx.getSock()?.sendMessage(app.chatId, { text: '❌ I could not fetch that photo. Send it again as a new photo (not a forwarded or expired one).' }).catch(() => undefined);
+        return null;
+    }
 }
 export const askText = (app, prompt, maxLen = 200) => askValue(app, { prompt, parse: (t) => (t.length <= maxLen ? t : null), hint: `Keep it under ${maxLen} characters.` });
 /** A number, e.g. "15" or "12.5", within [min, max]. */

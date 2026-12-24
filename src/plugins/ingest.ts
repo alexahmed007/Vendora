@@ -1,11 +1,15 @@
 import { config } from '../config.js';
 import {
-  findByHashes, findByMessage, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, type Product,
+  findByHashes, findByMessage, findSimilarPhoto, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, type Product,
 } from '../core/catalog.js';
+import { dhash } from '../core/imageTools.js';
 import { maybeAutoApprove } from '../core/autoApprove.js';
 import type { IncomingMessage } from '../core/message.js';
 import { definePlugin } from '../core/plugin.js';
+import { downloadMedia, throughMediaGate } from '../core/mediaDownload.js';
 import type { TenantContext } from '../core/tenantContext.js';
+import type { MediaDescriptor } from '../lib/mediaInfo.js';
+import type { PriceMatch } from '../lib/priceParser.js';
 import { getTarget } from '../core/targets.js';
 import { flushHints, noteHint } from '../core/groupHints.js';
 import { getSettings } from '../core/settings.js';
@@ -22,7 +26,7 @@ import { detectStockSignal } from '../lib/stockSignals.js';
  */
 
 export type IngestResult =
-  | { kind: 'created'; productId: string; autoApproved?: true }
+  | { kind: 'created'; productId: string; autoApproved?: true; duplicateOf?: string }
   | { kind: 'repost'; productId: string; priceChanged: boolean }
   | { kind: 'stock'; productId: string; signal: 'soldout' | 'restock' }
   | { kind: 'ignored' };
@@ -34,8 +38,36 @@ export function grouperFor(ctx: TenantContext): AlbumGrouper {
   return g;
 }
 
+/** Update an existing item from a re-post (same photo again). Shared by the exact-hash and visual-duplicate paths. */
+async function applyRepost(
+  ctx: TenantContext,
+  existing: Product,
+  caption: string,
+  parsed: PriceMatch[],
+  primary: ReturnType<typeof pickPrimary>,
+  messageIds: string[],
+  newHashes: string[],
+): Promise<{ priceChanged: boolean }> {
+  existing.reposts++;
+  existing.sourceMessageIds.push(...messageIds);
+  existing.hashes = [...new Set([...existing.hashes, ...newHashes.filter(Boolean)])];
+  let priceChanged = false;
+  if (primary && primary.value !== existing.cost) {
+    priceChanged = existing.cost !== null;
+    existing.priceHistory.push({ at: Date.now(), cost: primary.value });
+    existing.cost = primary.value;
+    existing.parsed = parsed;
+    existing.rawCaption = caption || existing.rawCaption;
+    existing.needsReview = primary.confidence === 'low';
+  }
+  if (existing.status === 'soldout') existing.status = 'new'; // vendor is selling it again
+  await saveProduct(ctx, existing);
+  await indexProduct(ctx, existing);
+  return { priceChanged };
+}
+
 /** Turn one closed group into a product, a re-post update, or a stock update. */
-export async function processGroup(ctx: TenantContext, g: ItemGroup): Promise<IngestResult> {
+export async function processGroup(ctx: TenantContext, g: ItemGroup, deps: { download?: (d: MediaDescriptor) => Promise<Buffer> } = {}): Promise<IngestResult> {
   const vendor = await getVendor(ctx, g.chatId);
   if (!vendor || !vendor.enabled) return { kind: 'ignored' };
 
@@ -61,21 +93,32 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup): Promise<In
   const dupId = await findByHashes(ctx, hashes);
   const existing = dupId ? await getProduct(ctx, dupId) : null;
   if (existing) {
-    existing.reposts++;
-    existing.sourceMessageIds.push(...messageIds);
-    let priceChanged = false;
-    if (primary && primary.value !== existing.cost) {
-      priceChanged = existing.cost !== null;
-      existing.priceHistory.push({ at: Date.now(), cost: primary.value });
-      existing.cost = primary.value;
-      existing.parsed = parsed;
-      existing.rawCaption = g.caption || existing.rawCaption;
-      existing.needsReview = primary.confidence === 'low';
-    }
-    if (existing.status === 'soldout') existing.status = 'new'; // vendor is selling it again
-    await saveProduct(ctx, existing);
-    await indexProduct(ctx, existing);
+    const { priceChanged } = await applyRepost(ctx, existing, g.caption, parsed, primary, messageIds, hashes);
     return { kind: 'repost', productId: existing.id, priceChanged };
+  }
+
+  // The picture may be the same even when WhatsApp's file hash differs (re-compressed, re-uploaded, forwarded again):
+  // compare visual fingerprints. Same vendor = a re-post; another vendor = flagged for the reseller, never auto-approved.
+  let phash: string | undefined;
+  let duplicateOf: string | undefined;
+  const firstImage = g.media.find((m) => m.type === 'image');
+  if (firstImage) {
+    try {
+      const download = deps.download ?? downloadMedia;
+      phash = await throughMediaGate(async () => dhash(await download(firstImage)));
+    } catch (e) {
+      ctx.log.warn(`photo fingerprint skipped: ${(e as Error).message}`);
+    }
+  }
+  if (phash) {
+    const similar = await findSimilarPhoto(ctx, phash, config.phashMaxDistance);
+    const other = similar ? await getProduct(ctx, similar.id) : null;
+    if (other && other.vendorChatId === g.chatId) {
+      other.phash ??= phash;
+      const { priceChanged } = await applyRepost(ctx, other, g.caption, parsed, primary, messageIds, hashes);
+      return { kind: 'repost', productId: other.id, priceChanged };
+    }
+    if (other) duplicateOf = other.id;
   }
 
   const now = Date.now();
@@ -97,14 +140,16 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup): Promise<In
     reposts: 0,
     priceHistory: primary ? [{ at: now, cost: primary.value }] : [],
     sourceMessageIds: messageIds,
+    ...(phash ? { phash } : {}),
+    ...(duplicateOf ? { duplicateOf } : {}),
   };
   await saveProduct(ctx, product);
   await indexProduct(ctx, product);
-  if (vendor.autoApprove) {
+  if (vendor.autoApprove && !duplicateOf) {
     const r = await maybeAutoApprove(ctx, product, vendor).catch((e) => { ctx.log.error(`auto-approve: ${(e as Error).message}`); return null; });
     if (r?.approved) return { kind: 'created', productId: product.id, autoApproved: true };
   }
-  return { kind: 'created', productId: product.id };
+  return duplicateOf ? { kind: 'created', productId: product.id, duplicateOf } : { kind: 'created', productId: product.id };
 }
 
 /** Close and process every group that has gone quiet. Exported so tests (and shutdown) can drive it. */

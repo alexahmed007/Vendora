@@ -1,9 +1,13 @@
 import { config } from '../config.js';
-import { findByHashes, findByMessage, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, } from '../core/catalog.js';
+import { findByHashes, findByMessage, findSimilarPhoto, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, } from '../core/catalog.js';
+import { dhash } from '../core/imageTools.js';
+import { maybeAutoApprove } from '../core/autoApprove.js';
 import { definePlugin } from '../core/plugin.js';
+import { downloadMedia, throughMediaGate } from '../core/mediaDownload.js';
 import { getTarget } from '../core/targets.js';
 import { flushHints, noteHint } from '../core/groupHints.js';
-import { addVendor, getVendor, listVendors, removeVendor } from '../core/vendors.js';
+import { getSettings } from '../core/settings.js';
+import { addPerson, addVendor, getVendor, listVendors, normalizePhone, personKey, removeVendor } from '../core/vendors.js';
 import { addGroupsByName } from '../ui/groupPicker.js';
 import { AlbumGrouper } from '../lib/albumGrouper.js';
 import { albumExpected, mediaOf } from '../lib/mediaInfo.js';
@@ -16,8 +20,28 @@ export function grouperFor(ctx) {
         groupers.set(ctx, (g = new AlbumGrouper({ quietMs: config.albumQuietMs, burstMs: config.albumBurstMs })));
     return g;
 }
+/** Update an existing item from a re-post (same photo again). Shared by the exact-hash and visual-duplicate paths. */
+async function applyRepost(ctx, existing, caption, parsed, primary, messageIds, newHashes) {
+    existing.reposts++;
+    existing.sourceMessageIds.push(...messageIds);
+    existing.hashes = [...new Set([...existing.hashes, ...newHashes.filter(Boolean)])];
+    let priceChanged = false;
+    if (primary && primary.value !== existing.cost) {
+        priceChanged = existing.cost !== null;
+        existing.priceHistory.push({ at: Date.now(), cost: primary.value });
+        existing.cost = primary.value;
+        existing.parsed = parsed;
+        existing.rawCaption = caption || existing.rawCaption;
+        existing.needsReview = primary.confidence === 'low';
+    }
+    if (existing.status === 'soldout')
+        existing.status = 'new'; // vendor is selling it again
+    await saveProduct(ctx, existing);
+    await indexProduct(ctx, existing);
+    return { priceChanged };
+}
 /** Turn one closed group into a product, a re-post update, or a stock update. */
-export async function processGroup(ctx, g) {
+export async function processGroup(ctx, g, deps = {}) {
     const vendor = await getVendor(ctx, g.chatId);
     if (!vendor || !vendor.enabled)
         return { kind: 'ignored' };
@@ -45,22 +69,33 @@ export async function processGroup(ctx, g) {
     const dupId = await findByHashes(ctx, hashes);
     const existing = dupId ? await getProduct(ctx, dupId) : null;
     if (existing) {
-        existing.reposts++;
-        existing.sourceMessageIds.push(...messageIds);
-        let priceChanged = false;
-        if (primary && primary.value !== existing.cost) {
-            priceChanged = existing.cost !== null;
-            existing.priceHistory.push({ at: Date.now(), cost: primary.value });
-            existing.cost = primary.value;
-            existing.parsed = parsed;
-            existing.rawCaption = g.caption || existing.rawCaption;
-            existing.needsReview = primary.confidence === 'low';
-        }
-        if (existing.status === 'soldout')
-            existing.status = 'new'; // vendor is selling it again
-        await saveProduct(ctx, existing);
-        await indexProduct(ctx, existing);
+        const { priceChanged } = await applyRepost(ctx, existing, g.caption, parsed, primary, messageIds, hashes);
         return { kind: 'repost', productId: existing.id, priceChanged };
+    }
+    // The picture may be the same even when WhatsApp's file hash differs (re-compressed, re-uploaded, forwarded again):
+    // compare visual fingerprints. Same vendor = a re-post; another vendor = flagged for the reseller, never auto-approved.
+    let phash;
+    let duplicateOf;
+    const firstImage = g.media.find((m) => m.type === 'image');
+    if (firstImage) {
+        try {
+            const download = deps.download ?? downloadMedia;
+            phash = await throughMediaGate(async () => dhash(await download(firstImage)));
+        }
+        catch (e) {
+            ctx.log.warn(`photo fingerprint skipped: ${e.message}`);
+        }
+    }
+    if (phash) {
+        const similar = await findSimilarPhoto(ctx, phash, config.phashMaxDistance);
+        const other = similar ? await getProduct(ctx, similar.id) : null;
+        if (other && other.vendorChatId === g.chatId) {
+            other.phash ??= phash;
+            const { priceChanged } = await applyRepost(ctx, other, g.caption, parsed, primary, messageIds, hashes);
+            return { kind: 'repost', productId: other.id, priceChanged };
+        }
+        if (other)
+            duplicateOf = other.id;
     }
     const now = Date.now();
     const product = {
@@ -81,10 +116,17 @@ export async function processGroup(ctx, g) {
         reposts: 0,
         priceHistory: primary ? [{ at: now, cost: primary.value }] : [],
         sourceMessageIds: messageIds,
+        ...(phash ? { phash } : {}),
+        ...(duplicateOf ? { duplicateOf } : {}),
     };
     await saveProduct(ctx, product);
     await indexProduct(ctx, product);
-    return { kind: 'created', productId: product.id };
+    if (vendor.autoApprove && !duplicateOf) {
+        const r = await maybeAutoApprove(ctx, product, vendor).catch((e) => { ctx.log.error(`auto-approve: ${e.message}`); return null; });
+        if (r?.approved)
+            return { kind: 'created', productId: product.id, autoApproved: true };
+    }
+    return duplicateOf ? { kind: 'created', productId: product.id, duplicateOf } : { kind: 'created', productId: product.id };
 }
 /** Close and process every group that has gone quiet. Exported so tests (and shutdown) can drive it. */
 export async function sweep(ctx, now = Date.now()) {
@@ -94,12 +136,45 @@ export async function sweep(ctx, now = Date.now()) {
     }
     return results;
 }
+/**
+ * Status posts and direct messages from vendors the reseller added BY NUMBER (never anyone else), once the reseller has
+ * switched this on. They go through exactly the same path as a group post. A vendor's direct messages are consumed here so
+ * the assistant never mistakes a vendor for a customer and answers them; everybody else's messages are left alone.
+ * Only a sender whose phone number WhatsApp reveals can be matched (a hidden @lid identity is treated as a stranger).
+ */
+async function fromPerson(m) {
+    if (!(await getSettings(m.ctx)).intakeStatusDm)
+        return;
+    let vendor = null;
+    for (const id of m.userIds) {
+        vendor = await getVendor(m.ctx, personKey(id));
+        if (vendor)
+            break;
+    }
+    if (!vendor)
+        return;
+    const mine = !m.isStatus; // their direct messages are not customer questions
+    if (!vendor.enabled)
+        return mine ? true : undefined;
+    const media = mediaOf(m.content);
+    const expected = albumExpected(m.content);
+    if (!media && !m.text && !expected)
+        return mine ? true : undefined;
+    const item = { id: m.id, at: m.timestamp, text: m.text, media, quotedId: m.quotedId, expected: expected ?? undefined };
+    // Status and direct messages are kept apart (their own "sender" key) so a photo in one is not glued to a caption in the other.
+    for (const g of grouperFor(m.ctx).add(vendor.chatId, m.isStatus ? 'status' : 'dm', item)) {
+        await processGroup(m.ctx, g).catch((e) => m.ctx.log.error(`ingest: ${e.message}`));
+    }
+    return mine ? true : undefined;
+}
 export default definePlugin({
     name: 'ingest',
     priority: 20,
     async onMessage(m) {
-        if (!m.isGroup || m.fromMe || m.isStatus)
+        if (m.fromMe)
             return;
+        if (!m.isGroup)
+            return fromPerson(m); // a Status post or a direct message
         const vendor = await getVendor(m.ctx, m.chatId);
         if (!vendor?.enabled) {
             // Not a source (yet): remember that this group posts priced photos, so the picker can suggest it.
@@ -131,7 +206,7 @@ export default definePlugin({
     commands: [
         {
             name: 'source',
-            description: 'Vendor groups: .source add [name] | remove | list',
+            description: 'Vendors: .source add [name] | person <number> [name] | remove | list',
             cooldownMs: 1_500,
             interactive: true,
             run: async (c) => {
@@ -152,6 +227,18 @@ export default definePlugin({
                         }
                         const v = await addVendor(c.ctx, c.chatId, name);
                         await c.replyPrivate(`✅ *${v.name}* is now a vendor source. New posts there will appear under Items in your dashboard (.menu).`);
+                        return;
+                    }
+                    case 'person': {
+                        if (!(await getSettings(c.ctx)).intakeStatusDm)
+                            return void (await c.replyPrivate('Turn on “Status & DM vendors” first: .menu → Settings.'));
+                        const phone = normalizePhone(rest[0] ?? '');
+                        if (!phone)
+                            return void (await c.replyPrivate('Send the number with the country code first, digits only: .source person 2348031234567 Ada Fabrics'));
+                        if (phone === c.ctx.tenant.number)
+                            return void (await c.replyPrivate('That is your own number.'));
+                        const v = await addPerson(c.ctx, phone, rest.slice(1).join(' ').trim());
+                        await c.replyPrivate(`✅ *${v.name}* (+${phone}) is now a vendor. Their Status posts and direct messages to you will appear under Items.`);
                         return;
                     }
                     case 'remove':

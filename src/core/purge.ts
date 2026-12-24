@@ -7,8 +7,8 @@ import { tenantStore } from '../store/tenantStore.js';
  * here, so a feature added later cannot quietly leave customer data behind.
  */
 export const TENANT_NAMESPACES = [
-  'auth', 'ai_chats', 'ai_log', 'ai_stats', 'audience', 'bcast_jobs', 'bcast_meta', 'bcast_stats', 'catalog',
-  'group_hints', 'leads', 'media_index', 'msg_index', 'order_meta', 'orders', 'post_meta', 'post_stats', 'queue',
+  'auth', 'ai_chats', 'ai_log', 'ai_stats', 'assets', 'audience', 'bcast_jobs', 'bcast_meta', 'bcast_stats', 'catalog',
+  'group_hints', 'leads', 'media_index', 'msg_index', 'order_meta', 'orders', 'phash_index', 'post_meta', 'post_stats', 'queue',
   'report_meta', 'sent_index', 'settings', 'subscribers', 'targets', 'vendors',
 ] as const;
 

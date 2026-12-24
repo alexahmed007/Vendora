@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { canSendNow, dailyLimit, localParts, nextGapMs } from '../lib/postingPolicy.js';
 import { platformEvents } from './alerts.js';
 import { buildStatusAudience } from './audience.js';
+import { logoBuffer } from './branding.js';
 import { getProduct, listProducts, saveProduct } from './catalog.js';
 import {
   addJobs, countSent, getMeta, jobsForProduct, listJobs, patchMeta, recordSent, saveJob, sentOn,
@@ -149,6 +150,9 @@ export async function runOnce(ctx: TenantContext, deps: PublishDeps): Promise<Ru
   }
 
   const caption = renderProduct(product, settings, await getVendor(ctx, product.vendorChatId)).caption;
+  // The reseller's logo goes on photos only, and only when the watermark is switched on and a logo is saved.
+  const logo = settings.watermarkEnabled && product.media.some((m) => m.type === 'image') ? await logoBuffer(ctx).catch(() => null) : null;
+  const payload = { media: product.media, caption, ...(logo ? { watermark: { logo } } : {}) };
   const toJid = job.target.type === 'group' ? job.target.jid : 'status@broadcast';
   job.state = 'sending';
   job.attempts++;
@@ -158,8 +162,8 @@ export async function runOnce(ctx: TenantContext, deps: PublishDeps): Promise<Ru
   try {
     const ids =
       job.target.type === 'group'
-        ? await deps.sender.sendGroup(ctx, job.target.jid, { media: product.media, caption })
-        : await deps.sender.sendStatus(ctx, await buildStatusAudience(ctx), { media: product.media, caption });
+        ? await deps.sender.sendGroup(ctx, job.target.jid, payload)
+        : await deps.sender.sendStatus(ctx, await buildStatusAudience(ctx), payload);
 
     job.state = 'done';
     job.finishedAt = now;

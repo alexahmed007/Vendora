@@ -87,17 +87,25 @@ ok('a configured but unreachable database stops the bot with a clear [fatal] mes
 {
   const docker = readFileSync('Dockerfile', 'utf8'), ignore = readFileSync('.dockerignore', 'utf8');
   assert.match(docker, /FROM node:22-bookworm-slim AS build/); assert.match(docker, /npm ci --omit=optional/); assert.match(docker, /npm prune --omit=dev --omit=optional/);
+  // native image library: sharp is pinned exactly, and the Dockerfile adds its linux-x64 platform build (npm files it under optional)
+  assert.equal(pkg.dependencies.sharp, '0.35.6', 'sharp is pinned exactly (its platform packages are versioned with it)');
+  const sharpPin = pkg.dependencies.sharp.replace(/\./g, '\\.');
+  assert.match(docker, new RegExp(`@img/sharp-linux-x64@${sharpPin}`), 'the Docker image must add sharp’s linux-x64 build explicitly (npm ci --omit=optional skips it)');
+  assert.match(docker, /@img\/sharp-libvips-linux-x64@\d+\.\d+\.\d+/, '…and the libvips library it depends on');
   assert.match(docker, /NODE_OPTIONS=--max-old-space-size=350/); assert.match(docker, /HEALTHCHECK/); assert.match(docker, /USER node/); assert.match(docker, /CMD \["node", "dist\/index\.js"\]/);
   assert.ok(!/git clone/.test(docker), 'the image must build from this repo only');
   for (const line of ['node_modules', '.env', 'data', 'dist']) assert.ok(ignore.split('\n').includes(line), `.dockerignore must exclude ${line}`);
   assert.ok(pkg.dependencies.mongoose && pkg.dependencies.pg, 'production databases must be real dependencies'); assert.ok(pkg.optionalDependencies['better-sqlite3'] && !pkg.dependencies['better-sqlite3']);
-  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')); assert.ok(lock.packages['node_modules/mongoose'] && lock.packages['node_modules/@whiskeysockets/baileys']);
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')); assert.ok(lock.packages['node_modules/mongoose'] && lock.packages['node_modules/@whiskeysockets/baileys'] && lock.packages['node_modules/sharp']);
+  assert.equal(lock.packages['node_modules/sharp'].version, pkg.dependencies.sharp, 'the lockfile resolves sharp to the very version package.json pins');
+  const sharp = (await import('sharp')).default; assert.equal(sharp.versions.sharp, pkg.dependencies.sharp, 'sharp loads in this environment');
+  assert.match(doctor({ ADMIN_NUMBER: '2348012345678', NODE_OPTIONS: '--max-old-space-size=350' }).stdout, /Image tools: sharp 0\.35\.6/, 'the doctor reports the image library');
   const { VERSION } = await import('../dist/version.js'); assert.equal(VERSION, pkg.version);
   assert.equal(pkg.engines.node, '>=20.19.0 <25', 'Render picks the newest Node that satisfies engines: an open-ended range gave it Node 26 (untested)');
   assert.equal(readFileSync('.node-version', 'utf8').trim(), '22', 'Render and the Dockerfile both use the Node 22 the tests run on');
   assert.equal(pkg.dependencies['@whiskeysockets/baileys'], '7.2.4', 'Baileys is pinned exactly: an open range let a deploy without the lockfile pull in different typings');
   assert.equal(lock.packages['node_modules/@whiskeysockets/baileys'].version, pkg.dependencies['@whiskeysockets/baileys'], 'the lockfile resolves Baileys to the very version package.json pins');
-  ok('Docker kit: two-stage build without native modules or git, 350MB heap, health check, non-root user, secrets and data excluded; lockfile present; production databases are real dependencies');
+  ok('Docker kit: two-stage build with sharp’s native linux-x64 build added explicitly (no git), 350MB heap, health check, non-root user, secrets and data excluded; lockfile present and pinned; production databases are real dependencies');
 }
 
 console.log(`\n${passed} deployment checks passed`);

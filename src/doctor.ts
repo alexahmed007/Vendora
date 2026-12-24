@@ -70,6 +70,14 @@ ai.providers > 0
   ? say('pass', `AI customer care: ${ai.providers} provider${ai.providers === 1 ? '' : 's'} configured`)
   : say('warn', 'No AI key set (GROQ_API_KEY / GEMINI_API_KEY / AI_BASE_URL + AI_API_KEY): the assistant cannot answer customers until one is added.');
 
+// Image library (logo watermark and duplicate-photo detection)
+try {
+  const sharp = (await import('sharp')).default;
+  say('pass', `Image tools: sharp ${sharp.versions.sharp} (logo watermark and duplicate-photo detection)`);
+} catch (err) {
+  say('fail', `The image library (sharp) could not be loaded: ${(err as Error).message}. Run npm ci so the native image packages are installed (the Docker image adds the linux-x64 build).`);
+}
+
 // Memory
 const heapArg = /max-old-space-size=(\d+)/.exec(`${process.env.NODE_OPTIONS ?? ''} ${process.execArgv.join(' ')}`)?.[1];
 const estimate = 150 + 70 * config.maxSessions; // rough: base process + per online session

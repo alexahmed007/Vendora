@@ -1,6 +1,6 @@
 # MASTER TODO (every outstanding item found in the conversation)
 
-> Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
+> Updated 2026-12-22 (v0.6.0, 171 checks): Stages 6, 7, 8 and 8d are done. Stage 8d = logo watermark + duplicate photos (sharp accepted as a native dependency). The sections below are historical except the ticked lines in section 2. Earlier note — Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
 
 Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-dependent. Items marked "already in code" exist but are unverified.
 
@@ -15,7 +15,7 @@ Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-depen
 
 ## 2. Feature implementation tasks
 Stage 6 (already in code, needs tests/fixes): [ ] order conversation integration · [ ] orders dashboard · [ ] manual order flow · [ ] stock UI + reservation · [ ] reports + summary · [ ] broadcast list + sender · [ ] settings additions · [ ] price-band screen.
-Later (proposed, see roadmap): [ ] renewal reminders · [ ] billing/payment records · [ ] admin analytics/alerts · [ ] `.admin` broadcast · [ ] auto-approve trusted vendors · [ ] vendor status/DM ingestion · [ ] watermark (decision on library) · [ ] perceptual hash · [ ] marginal price bands · [ ] per-tenant plugin flags/prefix · [ ] multi-item orders · [ ] scheduled posting · [ ] web dashboard (optional) · [ ] sharding.
+Later (proposed, see roadmap): [x] renewal reminders (0.4.0) · [x] billing/payment records (0.4.0) · [x] admin analytics/alerts (0.4.0) · [x] `.admin` broadcast (0.4.0) · [x] auto-approve trusted vendors (0.5.0) · [x] vendor status/DM ingestion (0.5.0) · [x] watermark (0.6.0, sharp) · [x] perceptual hash (0.6.0) · [ ] marginal price bands (dropped) · [ ] per-tenant plugin flags/prefix · [x] multi-item orders (0.5.0) · [x] scheduled posting (0.5.0, set hour) · [ ] web dashboard (optional) · [ ] sharding.
 
 ## 3. Backend tasks
 - [ ] Verify `core/aicare.ts` ↔ `core/orderChat.ts` integration paths (order-started/step/confirmed/cancelled/soldout/handoff/noroom) with `aiTakeOrders` on and off.

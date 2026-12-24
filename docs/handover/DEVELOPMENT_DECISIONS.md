@@ -68,6 +68,14 @@ IDs are stable references used by the other handover files.
 - Tests: `scripts/smokeN.mjs`, plain Node asserts, fake sockets, strict waits, command cooldown sleeps, isolated tenant ids per scenario (shared `./data` within one script).
 - Response style observed in this project: the user reads on the Claude mobile app; short, outcome-first replies with detail in files worked best; he approves work with short messages ("Continue", "Alright let's go").
 
+## J. Stage 8d decisions (2026-12-22) — logo watermark & duplicate photos
+- **Native modules accepted by the user.** `sharp` (pinned exact, 0.35.6) is a real dependency. The Dockerfile keeps `npm ci --omit=optional` (so better-sqlite3/mysql2 stay out) and adds sharp's own platform packages (`@img/sharp-linux-x64`, `@img/sharp-libvips-linux-x64`) explicitly after `npm prune`. `doctor` fails if sharp cannot load.
+- **Watermark is applied at send time, in the sender, not baked into stored items.** It goes on photos only (groups and Status), never videos; a photo that cannot be decoded is posted unchanged. Look is fixed: bottom-right, 22% of width (36–300px), 3% margin.
+- **The logo lives in its own per-tenant table `assets`**, not in settings: it is prepared once (PNG, max 512×512), loaded only when a watermarked post is about to go out, and is deleted with the customer.
+- **Duplicate check compares the FIRST photo of each new post by a 64-bit dHash** (`PHASH_MAX_DISTANCE`, default 8), behind the shared one-image-at-a-time gate. Same vendor + same picture = re-post; **different vendor + same picture = new item flagged `duplicateOf`, left for the reseller, never auto-approved**. Ignored items are not matched. A failed download or decode never blocks ingest.
+- **A new table goes in `TENANT_NAMESPACES`** (`phash_index` and `assets` were added; smoke12 proves nothing was left out).
+- **New menu options are appended** (Settings → Logo watermark is option 16), so old numbers do not move. The photo prompt (`askImage`) accepts an image message or a swipe-reply and `cancel` stops, like `askText`.
+
 ## G. Features explicitly approved vs not approved
 - Approved/requested: everything in D-01..D-10, D-25..D-26, Stage 6 ("go to stage 6") including price bands, the deploy kit + pilot, the group picker, the numbered menu swap, admin bootstrap from ADMIN_NUMBER, extension behavior.
 - Suggested by the assistant but NOT yet explicitly approved (treat as proposals): the stage numbering for 7/8, auto-approve for trusted vendors, importing items from vendors' statuses/DMs, logo watermark, perceptual-hash dedupe, renewal reminders, billing tooling, optional web dashboard, per-tenant plugin enable flags, marginal ("tax-bracket") price-band mode.

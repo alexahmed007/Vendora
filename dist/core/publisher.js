@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { canSendNow, dailyLimit, localParts, nextGapMs } from '../lib/postingPolicy.js';
 import { platformEvents } from './alerts.js';
 import { buildStatusAudience } from './audience.js';
+import { logoBuffer } from './branding.js';
 import { getProduct, listProducts, saveProduct } from './catalog.js';
 import { addJobs, countSent, getMeta, jobsForProduct, listJobs, patchMeta, recordSent, saveJob, sentOn, } from './queue.js';
 import { renderProduct } from './render.js';
@@ -24,7 +25,7 @@ export async function notifyOwner(ctx, key, text) {
 const nameOf = (p) => (p.rawCaption.split('\n')[0] || 'an item').slice(0, 40);
 // ── queueing ────────────────────────────────────────────────────────────────
 /** Queue an approved item for every place the reseller posts to. */
-export async function enqueueProduct(ctx, productId) {
+export async function enqueueProduct(ctx, productId, opts = {}) {
     const product = await getProduct(ctx, productId);
     if (!product)
         return { queued: 0, reason: 'missing' };
@@ -36,7 +37,8 @@ export async function enqueueProduct(ctx, productId) {
         targets.push({ type: 'status' });
     if (targets.length === 0)
         return { queued: 0, reason: 'no-targets' };
-    await addJobs(ctx, productId, targets);
+    const now = Date.now();
+    await addJobs(ctx, productId, targets, now, Math.max(now, opts.notBefore ?? 0)); // a chosen hour only delays the start: the usual limits, gaps and quiet hours still apply
     product.status = 'queued';
     product.postError = null;
     await saveProduct(ctx, product);
@@ -129,6 +131,9 @@ export async function runOnce(ctx, deps) {
             return skip('that group is no longer a posting target');
     }
     const caption = renderProduct(product, settings, await getVendor(ctx, product.vendorChatId)).caption;
+    // The reseller's logo goes on photos only, and only when the watermark is switched on and a logo is saved.
+    const logo = settings.watermarkEnabled && product.media.some((m) => m.type === 'image') ? await logoBuffer(ctx).catch(() => null) : null;
+    const payload = { media: product.media, caption, ...(logo ? { watermark: { logo } } : {}) };
     const toJid = job.target.type === 'group' ? job.target.jid : 'status@broadcast';
     job.state = 'sending';
     job.attempts++;
@@ -136,8 +141,8 @@ export async function runOnce(ctx, deps) {
     await saveJob(ctx, job); // saved BEFORE sending: a crash mid-send is detected on restart instead of silently re-sent
     try {
         const ids = job.target.type === 'group'
-            ? await deps.sender.sendGroup(ctx, job.target.jid, { media: product.media, caption })
-            : await deps.sender.sendStatus(ctx, await buildStatusAudience(ctx), { media: product.media, caption });
+            ? await deps.sender.sendGroup(ctx, job.target.jid, payload)
+            : await deps.sender.sendStatus(ctx, await buildStatusAudience(ctx), payload);
         job.state = 'done';
         job.finishedAt = now;
         job.sentIds = ids;

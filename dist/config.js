@@ -40,6 +40,9 @@ export const config = {
     aiGroupPer10Min: num(process.env.AI_GROUP_PER_10_MIN, 6),
     aiMaxMessageAgeMin: num(process.env.AI_MAX_MESSAGE_AGE_MIN, 30),
     aiSettingsCacheMs: num(process.env.AI_SETTINGS_CACHE_MS, 5_000),
+    // Duplicate photos: how far apart (bits of a 64-bit picture fingerprint) two photos may be and still count as
+    // "the same photo" (re-compressed / re-uploaded). 0 = only exact, 64 = anything matches.
+    phashMaxDistance: num(process.env.PHASH_MAX_DISTANCE, 8),
     // Broadcast pacing (seconds between two messages)
     broadcastGapMinSec: num(process.env.BROADCAST_GAP_MIN_SEC, 30),
     broadcastGapMaxSec: num(process.env.BROADCAST_GAP_MAX_SEC, 90),

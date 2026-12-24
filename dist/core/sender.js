@@ -1,53 +1,8 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import { config } from '../config.js';
-/** What went wrong, in the terms the publisher needs to decide what to do next. */
-export class PostError extends Error {
-    kind;
-    constructor(message, 
-    /** permanent: don't retry · ratelimit: WhatsApp is pushing back, stop for a while · transient: try again later */
-    kind) {
-        super(message);
-        this.kind = kind;
-    }
-}
+import { watermarkImage } from './imageTools.js';
+import { downloadMedia, PostError, throughMediaGate } from './mediaDownload.js';
+export { PostError, downloadMedia, throughMediaGate };
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function downloadFromWhatsApp(d) {
-    const cap = d.type === 'video' ? config.maxVideoBytes : config.maxImageBytes;
-    if (d.fileLength > cap)
-        throw new PostError(`media too large (${Math.round(d.fileLength / 1024 / 1024)}MB)`, 'permanent');
-    if (!d.mediaKey || !d.directPath)
-        throw new PostError('media details missing', 'permanent');
-    try {
-        const stream = await downloadContentFromMessage({ mediaKey: Buffer.from(d.mediaKey, 'base64'), directPath: d.directPath, url: d.url || undefined }, d.type);
-        const chunks = [];
-        let total = 0;
-        for await (const chunk of stream) {
-            total += chunk.length;
-            if (total > cap)
-                throw new PostError('media too large', 'permanent');
-            chunks.push(chunk);
-        }
-        if (total === 0)
-            throw new PostError('media came back empty', 'permanent');
-        return Buffer.concat(chunks);
-    }
-    catch (err) {
-        if (err instanceof PostError)
-            throw err;
-        const msg = err.message ?? String(err);
-        // WhatsApp keeps media for a limited time; 404/410 means it has been deleted.
-        if (/\b(404|410)\b|expired|not found|gone/i.test(msg))
-            throw new PostError('the photo/video has expired on WhatsApp', 'permanent');
-        throw new PostError(`download failed: ${msg}`, 'transient');
-    }
-}
-/** One download + send at a time across ALL tenants, so memory stays flat on a small host. */
-let gate = Promise.resolve();
-function throughGate(work) {
-    const run = gate.then(work, work);
-    gate = run.catch(() => undefined);
-    return run;
-}
 /** Turn a Baileys / network error into a PostError. */
 export function classifySendError(err) {
     if (err instanceof PostError)
@@ -63,12 +18,25 @@ export function classifySendError(err) {
 }
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 export function makeSender(deps = {}) {
-    const download = deps.download ?? downloadFromWhatsApp;
+    const download = deps.download ?? downloadMedia;
     const sleep = deps.sleep ?? realSleep;
     const rand = deps.rand ?? Math.random;
-    const content = (d, bytes, caption) => d.type === 'video' ? { video: bytes, mimetype: d.mimetype, caption } : { image: bytes, mimetype: d.mimetype, caption };
+    const content = (d, bytes, mimetype, caption) => d.type === 'video' ? { video: bytes, mimetype, caption } : { image: bytes, mimetype, caption };
+    /** Bytes and mimetype to send for one media item: photos get the logo (when set); anything that fails to decode is sent as-is. */
+    const prepare = async (d, logo) => {
+        const bytes = await download(d);
+        if (!logo || d.type !== 'image')
+            return { bytes, mimetype: d.mimetype };
+        try {
+            const out = await watermarkImage(bytes, logo);
+            return { bytes: out.data, mimetype: out.mimetype };
+        }
+        catch {
+            return { bytes, mimetype: d.mimetype }; // a photo I cannot decode still goes out, without the logo
+        }
+    };
     return {
-        sendGroup: (ctx, jid, payload) => throughGate(async () => {
+        sendGroup: (ctx, jid, payload) => throughMediaGate(async () => {
             const sock = ctx.getSock();
             const ids = [];
             try {
@@ -80,8 +48,8 @@ export function makeSender(deps = {}) {
                 for (let i = 0; i < media.length; i++) {
                     if (i > 0)
                         await sleep(2_000 + Math.round(rand() * 2_500)); // a person doesn't fire photos at the same instant
-                    const bytes = await download(media[i]);
-                    const sent = await sock.sendMessage(jid, content(media[i], bytes, i === 0 ? payload.caption || undefined : undefined));
+                    const m = await prepare(media[i], payload.watermark?.logo);
+                    const sent = await sock.sendMessage(jid, content(media[i], m.bytes, m.mimetype, i === 0 ? payload.caption || undefined : undefined));
                     if (sent?.key?.id)
                         ids.push(sent.key.id);
                 }
@@ -94,14 +62,14 @@ export function makeSender(deps = {}) {
                 throw e;
             }
         }),
-        sendStatus: (ctx, audience, payload) => throughGate(async () => {
+        sendStatus: (ctx, audience, payload) => throughMediaGate(async () => {
             if (audience.length === 0)
                 throw new PostError('no one to show your status to yet', 'permanent');
             const sock = ctx.getSock();
             try {
                 const first = payload.media[0];
                 const message = first
-                    ? content(first, await download(first), cut(payload.caption, 600) || undefined)
+                    ? await (async () => { const m = await prepare(first, payload.watermark?.logo); return content(first, m.bytes, m.mimetype, cut(payload.caption, 600) || undefined); })()
                     : { text: cut(payload.caption, 600), backgroundColor: '#128C7E', font: 1 };
                 const sent = await sock.sendMessage('status@broadcast', message, { statusJidList: audience });
                 return sent?.key?.id ? [sent.key.id] : [];
