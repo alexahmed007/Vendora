@@ -9,11 +9,13 @@ without the economy/games and without single-tenant globals.
 - `docs/RUNBOOK.md`: day-to-day running: what each alert means, plans and payments, backups, moving hosts, "it's not working".
 - `docs/ONBOARDING.md`: the welcome message and terms (template) for a new customer.
 - `docs/PILOT.md`: the checklist for the first real customer: what to test, safe settings, what to send back.
+- `docs/MONITORING.md`: connect an outside monitoring service to `/metrics` (Prometheus text, `METRICS_TOKEN`, alert rules, dashboard panels) and use the built-in web dashboard.
 - `npm run doctor`: pre-flight check (admin number, time zone, database write/read test, AI key, memory estimate). Run it before every deploy.
 - A configured-but-unreachable database stops the bot (exit 1 with a `[fatal]` line) instead of falling back to local files.
   Production databases are MongoDB (`MONGO_URL`) or PostgreSQL (`POSTGRES_URL`); SQLite/MySQL are optional extras that the Docker image leaves out.
 - `GET /health` shows version, storage, uptime, memory and session states (no phone numbers). After each deploy you also get a `🟢 Bot online` message in your own chat.
-- `GET /metrics` shows counters, problem counts, live memory and session counts as JSON (`?format=prom` for Prometheus text). No phone numbers.
+- `GET /metrics` shows counters, problem counts, live memory and session counts as JSON (`?format=prom` for Prometheus text). No phone numbers. Set `METRICS_TOKEN` to require the token on `/metrics`.
+- `GET /dashboard` is the web dashboard. Send `.web` in your own chat to get a one-time login code, then open the page. Read-only: overview, items, orders; the admin also sees customers and problems.
 
 ## Run
     cp .env.example .env              # set ONE database URL (or leave blank for JSON files) and ADMIN_NUMBER (your own number, country code first)
@@ -30,6 +32,7 @@ Link it (WhatsApp > Linked devices > Link with phone number). From then on, in y
     .target add [name] | list    # add one of YOUR customer groups to post approved items to (same picker)
     .post stop | start | status | retry    # kill switch and queue status
     .ai on | off | always | status | pause | resume | test <question>   # AI customer care
+    .web                         # one-time login code for the web dashboard (/dashboard)
     .ping  .help
 
 Extending a plan: an expired plan restarts from the moment you extend (the lapsed days aren't billed) and the session starts at once;
@@ -98,13 +101,21 @@ Image work uses **sharp** (a native image library). It is a real dependency, pin
   - A picture that is clearly different is untouched; if the photo cannot be downloaded or decoded, the item is created without a fingerprint, as before.
   - Cost of the check: the first photo of each new vendor post is downloaded once at intake (behind the same one-image-at-a-time gate as posting) to read its fingerprint; photo bytes are still not stored.
 
+## Web dashboard and external monitoring (stage 9, part 2)
+- **Web dashboard** at `/dashboard`, served by the bot itself on the same port. No outside scripts, no extra dependency. Send `.web` in your own chat with the bot: it replies with a one-time code (`XXXX-XXXX`, 10 minutes, any case, works once). Typing the code on the page gives a login for 12 hours. Codes and login tokens are stored hashed (SHA-256).
+  - An owner sees only their own shop: today and 7-day figures (orders, money in, posts, AI replies, new items, new leads), posting queue state, low stock, items with the selling price under current settings (never the vendor's price), and orders (no customer phone numbers).
+  - The platform admin (control tenant) also sees the customers list (status, plan end, session online) and the problems list (counts, latest warnings/errors, memory).
+  - The page is read-only. It needs no password; without a fresh code from WhatsApp there is no way in. Failed logins are limited to 10 tries per 10 minutes per address. `WEB_DASHBOARD=off` turns the page and its API off. Set `PUBLIC_URL` so the `.web` reply shows the full link.
+  - Deleting a customer removes their code and web sessions. Admin rights follow the account: only a code issued to the control tenant's owner gives the admin views.
+- **External monitoring** (`docs/MONITORING.md`): `GET /metrics?format=prom` now also has `reseller_problems_total{level}`, `reseller_memory_limit_soft_bytes` / `_hard_bytes`, and one `reseller_tenant_online{tenant="id"}` gauge per customer (ids only, no phone numbers). Set `METRICS_TOKEN` to require `Authorization: Bearer <token>` or `?token=<token>` on `/metrics`; `/health` stays open for the host's health check. `docs/MONITORING.md` has a scrape setup, alert rule examples and dashboard panels. No outside service was connected from this workspace; the steps follow the services' public docs.
+
 ## Problems, metrics and memory (stage 9)
 You can see what is going wrong without reading raw server logs.
 
 - **Admin menu → 🩺 Problems** (appended last, option 8, so the earlier administration options keep their numbers) and **`.admin problems`**: counts since start (messages, commands, posts sent/failed, AI replies/failures), warnings and errors, memory, and the latest 8 warnings/errors with time, customer id and event. The full list holds the last 50; it is kept in memory only and resets when the bot restarts. `.admin status` also shows the warning/error counts.
 - **`GET /metrics`** returns JSON: counters (messages, commands, posts, items, AI replies, reconnects, alerts, errors, warnings), problem counts, live memory (rss, heap used/total, external), session counts and the memory limits. `GET /metrics?format=prom` returns the same figures as Prometheus text for a dashboard. Like `/health` it has no login and exposes no phone numbers or message text.
 - **Structured logs**: set `LOG_FORMAT=json` and every bot log line becomes one JSON object: `{ts, level, event, msg, ...fields}`, with `tenant`, `plugin`, `productId`, `jobId`, `error` and so on where they apply. Event names include `boot`, `session.online`, `session.closed`, `session.reconnecting`, `session.halted`, `post.sent`, `post.failed`, `item.created`, `item.repost`, `ai.reply`, `ai.handoff`, `ai.error` and `plugin.error`. The default stays the old plain `[tag] message` text; `LOG_LEVEL` still only silences or enables the Baileys library's own logs.
-- **`npm run profile`** (or `node --expose-gc scripts/profileMemory.mjs 0 1 2 3 5`) opens that many real Baileys sockets (unlinked) with one fully warmed tenant runtime each and prints RSS, heap used, per-session cost and how many sessions fit under `MEM_SOFT_MB` / `MEM_HARD_MB`. Measured in the build workspace on Node 24 (2026-12-26): about 186MB base with no sockets (about 246MB for the full bot with plugins) and **about 14MB per unlinked session**. The doctor's rough estimate is now `200 + 30 × MAX_SESSIONS` MB. Unlinked sockets use less than linked, busy ones (Signal keys, traffic, photo spikes), so re-check on the production host: `/health` `rssMb` and `/metrics` with real customers online. With the defaults on a 512MB host (`MAX_SESSIONS=3`, soft 380, hard 460) there is room to spare.
+- **`npm run profile`** (or `node --expose-gc scripts/profileMemory.mjs 0 1 2 3 5`) opens that many real Baileys sockets (unlinked) with one fully warmed tenant runtime each and prints RSS, heap used, per-session cost and how many sessions fit under `MEM_SOFT_MB` / `MEM_HARD_MB`. Measured in the build workspace on Node 24 (2026-12-26): about 186MB base with no sockets (about 246MB for the full bot with plugins) and **about 14MB per unlinked session**. **Real host** (user's host, 2026-12-26, `/metrics`): 174.4MB RSS (heap used 52.5MB) with 2 linked sessions online of 4, no errors or warnings, under the 380MB soft limit (hard 500MB on this host). That is lower than the doctor's rough estimate of `200 + 30 × MAX_SESSIONS` MB (320MB for 4 sessions), which stays a guard only. Unlinked sockets use less than linked, busy ones (Signal keys, traffic, photo spikes), so keep checking `/health` `rssMb` and `/metrics` when all sessions are busy and after a full day. With the defaults on a 512MB host (`MAX_SESSIONS=3`, soft 380, hard 460) there is room to spare.
 
 ## AI keys and models
 Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` for any OpenAI-compatible service) in the host's environment: just the key, no quotes or spaces. Leave `GROQ_MODEL` / `GEMINI_MODEL` unset to use the built-in lists of current models (providers retire models: Groq's llama-3.3-70b-versatile and Gemini's 2.5-flash both stopped working in 2026). Type **`.ai check`** in your own chat to test every provider and model live; it shows the provider's own error and what to change.
@@ -154,7 +165,7 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `A
 ## Tests
     npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
                 # 7 group-picker, 5 deployment, 22 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
-                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) 5 delete-customer, 7 stage-8a (auto-approve, set hour, caption header/footer), 5 multi-item orders, 5 Status/DM intake 8 stage-8d (logo watermark, duplicate photos) and 5 stage-9 (metrics, structured logs, Problems screen, `/metrics`) = 176 checks.
+                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) 5 delete-customer, 7 stage-8a (auto-approve, set hour, caption header/footer), 5 multi-item orders, 5 Status/DM intake 8 stage-8d (logo watermark, duplicate photos) 5 stage-9 (metrics, structured logs, Problems screen, `/metrics`) and 3 stage-9 part 2 (web dashboard, login codes, `METRICS_TOKEN`) = 179 checks.
                 # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)

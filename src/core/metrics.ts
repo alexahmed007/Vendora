@@ -24,10 +24,18 @@ export interface SessionCounts {
   max: number;
 }
 
+export interface TenantStateRow {
+  id: string;
+  online: boolean;
+  state: string;
+}
+
 export interface MetricsInput {
   sessions: SessionCounts;
   memSoftMb: number;
   memHardMb: number;
+  /** Optional: one row per tenant held by this process, for per-customer online gauges. */
+  tenants?: TenantStateRow[];
 }
 
 const KNOWN_COUNTERS = [
@@ -131,6 +139,18 @@ export function metricsPrometheus(input: MetricsInput, now = Date.now()): string
     '# TYPE reseller_sessions_running gauge', `reseller_sessions_running ${input.sessions.running}`,
     '# TYPE reseller_sessions_online gauge', `reseller_sessions_online ${input.sessions.online}`,
     '# TYPE reseller_sessions_max gauge', `reseller_sessions_max ${input.sessions.max}`,
+    '# TYPE reseller_memory_limit_soft_bytes gauge', `reseller_memory_limit_soft_bytes ${input.memSoftMb * 1048576}`,
+    '# TYPE reseller_memory_limit_hard_bytes gauge', `reseller_memory_limit_hard_bytes ${input.memHardMb * 1048576}`,
+    '# TYPE reseller_problems_total counter',
+    `reseller_problems_total{level="warn"} ${totals.warn}`,
+    `reseller_problems_total{level="error"} ${totals.error}`,
   );
+  if (input.tenants?.length) {
+    lines.push('# TYPE reseller_tenant_online gauge', '# HELP reseller_tenant_online 1 when this customer session is online in this process.');
+    for (const t of input.tenants) {
+      const label = String(t.id).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
+      lines.push(`reseller_tenant_online{tenant="${label}"} ${t.online ? 1 : 0}`);
+    }
+  }
   return lines.join('\n') + '\n';
 }

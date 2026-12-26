@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { AdminAlerts, platformEvents } from './core/alerts.js';
 import { notifyAdmin } from './core/adminNotify.js';
@@ -13,6 +14,7 @@ import { announceLinked } from './core/welcome.js';
 import type { TenantContext } from './core/tenantContext.js';
 import { registerPromptListener } from './ui/menuSession.js';
 import { getAdapter } from './store/pluginStore.js';
+import { createWeb } from './web/api.js';
 import { BUILD, VERSION } from './version.js';
 
 // Storage first. If a database is configured but unreachable, stop here (the host restarts us and shows the crash)
@@ -72,15 +74,44 @@ const sessionCounts = () => {
   const list = sessions.list();
   return { running: list.length, online: list.filter((c) => c.online).length, max: config.maxSessions };
 };
-const server = http.createServer((req, res) => {
+// /metrics can be protected with METRICS_TOKEN (Authorization: Bearer <token> or ?token=<token>). /health stays open
+// so the host's own health check keeps working.
+const sameToken = (a: string, b: string): boolean => {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length > 0 && x.length === y.length && timingSafeEqual(x, y);
+};
+const metricsAllowed = (req: http.IncomingMessage, url: URL): boolean => {
+  if (!config.metricsToken) return true;
+  const auth = String(req.headers.authorization ?? '');
+  const given = auth.startsWith('Bearer ') ? auth.slice(7).trim() : (url.searchParams.get('token') ?? '');
+  return sameToken(given, config.metricsToken);
+};
+const web = createWeb({ sessions });
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
+  try {
+    if (await web(req, res, url)) return;
+  } catch (err) {
+    if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: (err as Error)?.message || 'Server error.' }));
+    return;
+  }
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, version: VERSION, build: BUILD || undefined, storage, uptimeSec: Math.round(process.uptime()), rssMb: rssMb(), sessions: sessions.list().map((c) => ({ id: c.id, state: c.state })) }));
     return;
   }
   if (url.pathname === '/metrics') {
-    const input = { sessions: sessionCounts(), memSoftMb: config.memSoftMb, memHardMb: config.memHardMb };
+    if (!metricsAllowed(req, url)) {
+      res.writeHead(401, { 'content-type': 'application/json; charset=utf-8', 'www-authenticate': 'Bearer' });
+      res.end(JSON.stringify({ ok: false, error: 'metrics token required' }));
+      return;
+    }
+    const input = {
+      sessions: sessionCounts(), memSoftMb: config.memSoftMb, memHardMb: config.memHardMb,
+      tenants: sessions.list().map((c) => ({ id: c.id, online: c.online, state: c.state })),
+    };
     if (url.searchParams.get('format') === 'prom') {
       res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });
       res.end(metricsPrometheus(input));

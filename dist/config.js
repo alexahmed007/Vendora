@@ -14,6 +14,8 @@ export const config = {
     prefix: process.env.PREFIX || '.',
     timeZone: process.env.TIMEZONE || 'Africa/Lagos',
     logLevel: process.env.LOG_LEVEL || 'silent',
+    /** 'text' keeps the plain `[tag] message` lines; 'json' writes one JSON object per line (LOG_FORMAT=json). */
+    logFormat: (process.env.LOG_FORMAT || 'text').toLowerCase() === 'json' ? 'json' : 'text',
     // The platform admin: the number of the control tenant (yours). Only that tenant's owner
     // can run .admin commands, and pairing codes for new customers are sent to this chat.
     adminNumber: (process.env.ADMIN_NUMBER || '').replace(/\D/g, ''),
@@ -66,6 +68,13 @@ export const config = {
     sessionStartStaggerMs: num(process.env.SESSION_START_STAGGER_MS, 4000),
     memSoftMb: num(process.env.MEM_SOFT_MB, 380),
     memHardMb: num(process.env.MEM_HARD_MB, 460),
+    // Stage 9: monitoring and the web dashboard
+    /** When set, /metrics needs `Authorization: Bearer <token>` or `?token=<token>`. /health stays open for the host. */
+    metricsToken: process.env.METRICS_TOKEN || '',
+    /** The public address of this bot (e.g. https://mybot.onrender.com) for the .web login message. No trailing slash. */
+    publicUrl: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+    /** The web dashboard at /dashboard (login with a code from .web). WEB_DASHBOARD=off turns the page and its API off. */
+    webDashboard: (process.env.WEB_DASHBOARD || 'on').toLowerCase() !== 'off',
     // Presence: the bot must never mark itself "online", or the owner's phone stops
     // receiving push notifications. Escape hatch for plugins that truly need it.
     allowOnlinePresence: process.env.ALLOW_ONLINE_PRESENCE === 'true',

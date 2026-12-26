@@ -1,13 +1,16 @@
 import { config } from '../config.js';
+import { logLine } from './log.js';
+import { count } from './metrics.js';
 import { buildIncoming } from './message.js';
 /** Never let one stuck handler freeze a tenant's whole message queue. */
 function withTimeout(work, ms, label) {
     return new Promise((resolve) => {
         const timer = setTimeout(() => {
-            console.warn(`[router] ${label} still running after ${ms}ms, moving on`);
+            count('handler_errors');
+            logLine('warn', 'router', `${label} still running after ${ms}ms, moving on`, { ms });
             resolve();
         }, ms);
-        work.then(() => { clearTimeout(timer); resolve(); }, (err) => { clearTimeout(timer); console.error(`[router] ${label} failed:`, err); resolve(); });
+        work.then(() => { clearTimeout(timer); resolve(); }, (err) => { count('handler_errors'); logLine('error', 'router', `${label} failed: ${err?.message ?? err}`, { error: err?.message ?? String(err) }); resolve(); });
     });
 }
 async function handle(host, ctx, sock, raw, appended) {
@@ -26,7 +29,9 @@ async function handle(host, ctx, sock, raw, appended) {
         return;
     if (appended && Date.now() - m.timestamp > config.catchUpWindowMs)
         return;
+    count('messages_received');
     await host.dispatch(m);
+    count('messages_handled');
 }
 /**
  * Attach the router to one socket. Messages are handled strictly in arrival order, one at a

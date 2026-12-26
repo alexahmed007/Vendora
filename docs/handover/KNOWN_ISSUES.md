@@ -1,12 +1,17 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-26, v0.7.0)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-26, v0.8.0)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
 
+**New in 0.8.0 (Stage 9 items 4 & 5: external metrics, web dashboard):**
+- **KI-50** The web dashboard (`/dashboard`) has only been tested at the HTTP/HTML/API level (`smoke18`), not viewed in a real browser. The `.web` login from a real phone, the page layout on a phone, and `/dashboard` behind the host's proxy are unverified. It is read-only v1: no approve/mark-paid/settings actions. Login tries are rate-limited in memory (10 per 10 minutes per address), so a restart resets the counter. Login codes and tokens live in the `core` database tables, so a 12-hour login survives a restart.
+- **KI-51** External monitoring: no service was connected from this workspace (none in the catalog). `docs/MONITORING.md` is a guide; its scrape config and alert rules have not been run against a live Prometheus-compatible service. `/metrics` is protected only when `METRICS_TOKEN` is set; without it anyone with the URL can read counters and customer ids (`reseller_tenant_online`). `/health` stays open by design.
+
 **New in 0.7.0 (Stage 9: memory profile, metrics, structured logs):**
-- **KI-45** Memory numbers come from `scripts/profileMemory.mjs` with **unlinked** real Baileys sockets on the sandbox (Node 24): base ~186MB (profiler; full bot ~246MB), ~14MB per session. Linked, busy sessions (Signal key cache, traffic) and photo decoding can use more. Real memory per session on the production host is still unmeasured: watch `/health` `rssMb` and `/metrics` and tune `MAX_SESSIONS` there. The doctor estimate (`200 + 30*n` MB) is a rough guard, not a measurement.
+- **KI-45** Memory numbers come from `scripts/profileMemory.mjs` with **unlinked** real Baileys sockets on the sandbox (Node 24): base ~186MB (profiler; full bot ~246MB), ~14MB per session. **First real-host reading** (user's host, 2026-12-26, `/metrics`): RSS 174.4MB (heap used 52.5MB) with 2 linked sessions running and online of `MAX_SESSIONS=4`, under the 380MB soft limit (hard limit 500MB on this host); 0 errors and 0 warnings after 648s uptime (41 messages received, 41 handled). This is lower than the doctor estimate (`200 + 30*4 = 320MB`), which stays a rough guard, not a measurement. Linked, busy sessions (Signal key cache, traffic) and photo decoding can use more: re-check `/health` `rssMb` and `/metrics` when all 4 sessions are busy and after a full day, and tune `MAX_SESSIONS` there.
 - **KI-46** Metrics counters and the Problems list are in memory only and reset on every restart. `/metrics` is unauthenticated like `/health`; it shows aggregate counters, counts and gauges only (no phone numbers, no message text). Problem messages are shown only in the admin's WhatsApp screen.
 - **KI-47** JSON logs apply only when `LOG_FORMAT=json`; the default stays `[tag] message` text. `LOG_LEVEL` still controls only the Baileys pino logger. A few CLI outputs (doctor, cli) stay plain text by design. Event names are not a stable public schema yet.
 - **KI-48** The Problems list keeps the last 50 warnings/errors (8 on screen, messages truncated to 80 chars). Routine warnings (reconnects, skipped photo fingerprints, blocked AI replies, retried posts) will fill it; a high count is not by itself a fault.
+- **KI-49** CLOSED 2026-12-26: the CI workflow (`.github/workflows/ci.yml`) was removed at the user's request. There is no CI now; run `npm test` locally. The suites are timing-sensitive (cooldown sleeps) and share `./data` within a script; the one clock-dependent test found while CI existed (smoke13 section E) stays fixed.
 
 **New in 0.6.0 (Stage 8d: logo watermark, duplicate photos):**
 - **KI-41** Duplicate detection is a heuristic: an 8-bit (of 64) difference-hash distance, comparing only the FIRST photo of each item. Re-compressed/resized copies of a clean product photo came out 6 bits apart in tests, while different made-up photos were far apart; real vendor photos (watermarks, collages, screenshots of the same product from different angles, heavy overlays) have NOT been tested. If it misses look-alikes, raise `PHASH_MAX_DISTANCE`; if unrelated products get flagged, lower it. Items created before v0.6.0 have no fingerprint and cannot be matched against.
@@ -80,17 +85,17 @@ Everything below was tested only with simulated messages unless stated.
 5. ⚠️ Group-reply detection (customer quoting a bot post) and status-reply detection (`contextInfo.remoteJid === 'status@broadcast'`).
 6. ⚠️ AI: real model output quality, default model names (now `openai/gpt-oss-120b`, `gemini-flash-latest` / `gemini-3.8-flash`; the old `llama-3.3-70b-versatile` and `gemini-2.5-flash` are retired) existence, latency, Pidgin handling, guard false positives.
 7. ⚠️ `groupFetchAllParticipating` fields (`announce`, participants' `admin`, LID/phoneNumber) on real accounts; memory spike for accounts in many large groups.
-8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory per online session (Stage 9 measured ~14MB per unlinked socket plus ~186–246MB base on the sandbox; linked sessions on the real host still unmeasured), single-instance rolling deploy behavior.
+8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory with all sessions busy (Stage 9 measured ~14MB per unlinked socket plus ~186–246MB base on the sandbox; real host reading 174.4MB RSS with 2 linked sessions online of 4, 0 errors/warnings, under the 380MB soft limit), single-instance rolling deploy behavior.
 9. ⚠️ Broadcast delivery and opt-in flows; order conversation with real customers.
 10. ⚠️ The pilot has no recorded results.
 
 ## 4. Technical debt
-- No CI; tests are timing-sensitive (cooldown sleeps) and share `./data` within a script.
+- No CI workflow since 2026-12-26 (removed at the user's request; KI-49 closed). Run `npm run typecheck` and `npm test` locally. Tests are timing-sensitive (cooldown sleeps) and share `./data` within a script.
 - Menu numbering is hard-coded in tests.
 - No data-migration mechanism (settings merge with defaults; Product fields optional).
 - Single process, single instance only; no sharding design beyond "a tenant must live on exactly one worker" (and `mutate` locks are in-process only).
 - File-store adapter is dev-only; Mongo/Postgres only in production.
-- Observability: `/health` + `/metrics` (JSON/Prometheus text), in-process counters, admin Problems screen and optional JSON logs (`LOG_FORMAT=json`); no external metrics/log service yet. No CI.
+- Observability: `/health` + `/metrics` (JSON/Prometheus text), in-process counters, admin Problems screen and optional JSON logs (`LOG_FORMAT=json`); no external metrics/log service yet.
 - No per-tenant plugin enable flags; no per-tenant command prefix.
 - Hot reload not supported (ESM cache).
 - `docs/DEPLOY.md` is Koyeb-specific.

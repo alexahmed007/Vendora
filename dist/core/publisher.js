@@ -1,4 +1,6 @@
 import { config } from '../config.js';
+import { logLine } from './log.js';
+import { count } from './metrics.js';
 import { canSendNow, dailyLimit, localParts, nextGapMs } from '../lib/postingPolicy.js';
 import { platformEvents } from './alerts.js';
 import { buildStatusAudience } from './audience.js';
@@ -152,6 +154,8 @@ export async function runOnce(ctx, deps) {
         await countSent(ctx, day);
         await patchMeta(ctx, { nextSendAt: now + nextGapMs(settings.gapMinSec, settings.gapMaxSec, rand), consecutiveFailures: 0, lastSentAt: now });
         await refreshProductStatus(ctx, product.id);
+        count('posts_sent');
+        logLine('info', 'post.sent', `posted job ${job.id}`, { tenant: ctx.id, jobId: job.id, productId: product.id, target: job.target.type });
         return { kind: 'sent', jobId: job.id };
     }
     catch (err) {
@@ -192,6 +196,14 @@ export async function runOnce(ctx, deps) {
         await saveJob(ctx, job);
         await patchMeta(ctx, { nextSendAt: now + nextGapMs(settings.gapMinSec, settings.gapMaxSec, rand), consecutiveFailures: consecutive, pausedUntil });
         await refreshProductStatus(ctx, product.id);
+        if (state === 'pending') {
+            count('posts_retry');
+            logLine('warn', 'post.retry', `post retry: ${e.message}`, { tenant: ctx.id, jobId: job.id, productId: product.id, kind: e.kind, attempts: job.attempts, error: e.message });
+        }
+        else {
+            count('posts_failed');
+            logLine('error', 'post.failed', `post failed: ${e.message}`, { tenant: ctx.id, jobId: job.id, productId: product.id, kind: e.kind, attempts: job.attempts, error: e.message });
+        }
         return state === 'pending' ? { kind: 'retry', jobId: job.id, error: e.message } : { kind: 'failed', jobId: job.id, error: e.message };
     }
 }

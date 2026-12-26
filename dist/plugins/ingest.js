@@ -1,6 +1,8 @@
 import { config } from '../config.js';
 import { findByHashes, findByMessage, findSimilarPhoto, getProduct, indexProduct, newProductId, pruneCatalog, saveProduct, } from '../core/catalog.js';
 import { dhash } from '../core/imageTools.js';
+import { logLine } from '../core/log.js';
+import { count } from '../core/metrics.js';
 import { maybeAutoApprove } from '../core/autoApprove.js';
 import { definePlugin } from '../core/plugin.js';
 import { downloadMedia, throughMediaGate } from '../core/mediaDownload.js';
@@ -38,6 +40,8 @@ async function applyRepost(ctx, existing, caption, parsed, primary, messageIds, 
         existing.status = 'new'; // vendor is selling it again
     await saveProduct(ctx, existing);
     await indexProduct(ctx, existing);
+    count('items_repost');
+    logLine('info', 'item.repost', `re-post of ${existing.id}`, { tenant: ctx.id, productId: existing.id, priceChanged });
     return { priceChanged };
 }
 /** Turn one closed group into a product, a re-post update, or a stock update. */
@@ -83,7 +87,7 @@ export async function processGroup(ctx, g, deps = {}) {
             phash = await throughMediaGate(async () => dhash(await download(firstImage)));
         }
         catch (e) {
-            ctx.log.warn(`photo fingerprint skipped: ${e.message}`);
+            logLine('warn', 'ingest.fingerprint', `photo fingerprint skipped: ${e.message}`, { tenant: ctx.id, error: e.message });
         }
     }
     if (phash) {
@@ -121,18 +125,27 @@ export async function processGroup(ctx, g, deps = {}) {
     };
     await saveProduct(ctx, product);
     await indexProduct(ctx, product);
-    if (vendor.autoApprove && !duplicateOf) {
-        const r = await maybeAutoApprove(ctx, product, vendor).catch((e) => { ctx.log.error(`auto-approve: ${e.message}`); return null; });
-        if (r?.approved)
-            return { kind: 'created', productId: product.id, autoApproved: true };
+    count('items_created');
+    if (duplicateOf) {
+        count('items_duplicate');
+        logLine('info', 'item.duplicate', `new item ${product.id} has the same photo as ${duplicateOf}`, { tenant: ctx.id, productId: product.id, duplicateOf });
     }
+    if (vendor.autoApprove && !duplicateOf) {
+        const r = await maybeAutoApprove(ctx, product, vendor).catch((e) => { logLine('error', 'item.auto_approve_failed', `auto-approve: ${e.message}`, { tenant: ctx.id, productId: product.id, error: e.message }); return null; });
+        if (r?.approved) {
+            logLine('info', 'item.created', `new item ${product.id}`, { tenant: ctx.id, productId: product.id, autoApproved: true });
+            return { kind: 'created', productId: product.id, autoApproved: true };
+        }
+    }
+    if (!duplicateOf)
+        logLine('info', 'item.created', `new item ${product.id}`, { tenant: ctx.id, productId: product.id });
     return duplicateOf ? { kind: 'created', productId: product.id, duplicateOf } : { kind: 'created', productId: product.id };
 }
 /** Close and process every group that has gone quiet. Exported so tests (and shutdown) can drive it. */
 export async function sweep(ctx, now = Date.now()) {
     const results = [];
     for (const g of grouperFor(ctx).sweep(now)) {
-        results.push(await processGroup(ctx, g).catch((e) => { ctx.log.error(`ingest: ${e.message}`); return { kind: 'ignored' }; }));
+        results.push(await processGroup(ctx, g).catch((e) => { logLine('error', 'ingest', `ingest: ${e.message}`, { tenant: ctx.id, error: e.message }); return { kind: 'ignored' }; }));
     }
     return results;
 }
@@ -163,7 +176,7 @@ async function fromPerson(m) {
     const item = { id: m.id, at: m.timestamp, text: m.text, media, quotedId: m.quotedId, expected: expected ?? undefined };
     // Status and direct messages are kept apart (their own "sender" key) so a photo in one is not glued to a caption in the other.
     for (const g of grouperFor(m.ctx).add(vendor.chatId, m.isStatus ? 'status' : 'dm', item)) {
-        await processGroup(m.ctx, g).catch((e) => m.ctx.log.error(`ingest: ${e.message}`));
+        await processGroup(m.ctx, g).catch((e) => logLine('error', 'ingest', `ingest: ${e.message}`, { tenant: m.ctx.id, error: e.message }));
     }
     return mine ? true : undefined;
 }
@@ -188,7 +201,7 @@ export default definePlugin({
             return; // stickers, audio, reactions...
         const item = { id: m.id, at: m.timestamp, text: m.text, media, quotedId: m.quotedId, expected: expected ?? undefined };
         for (const g of grouperFor(m.ctx).add(m.chatId, m.userId, item)) {
-            await processGroup(m.ctx, g).catch((e) => m.ctx.log.error(`ingest: ${e.message}`));
+            await processGroup(m.ctx, g).catch((e) => logLine('error', 'ingest', `ingest: ${e.message}`, { tenant: m.ctx.id, error: e.message }));
         }
         // Never consume: later hooks may still look at the message.
     },

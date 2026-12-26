@@ -79,6 +79,14 @@ export const config = {
   memSoftMb: num(process.env.MEM_SOFT_MB, 380),
   memHardMb: num(process.env.MEM_HARD_MB, 460),
 
+  // Stage 9: monitoring and the web dashboard
+  /** When set, /metrics needs `Authorization: Bearer <token>` or `?token=<token>`. /health stays open for the host. */
+  metricsToken: process.env.METRICS_TOKEN || '',
+  /** The public address of this bot (e.g. https://mybot.onrender.com) for the .web login message. No trailing slash. */
+  publicUrl: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+  /** The web dashboard at /dashboard (login with a code from .web). WEB_DASHBOARD=off turns the page and its API off. */
+  webDashboard: (process.env.WEB_DASHBOARD || 'on').toLowerCase() !== 'off',
+
   // Presence: the bot must never mark itself "online", or the owner's phone stops
   // receiving push notifications. Escape hatch for plugins that truly need it.
   allowOnlinePresence: process.env.ALLOW_ONLINE_PRESENCE === 'true',
