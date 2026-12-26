@@ -13,6 +13,7 @@ without the economy/games and without single-tenant globals.
 - A configured-but-unreachable database stops the bot (exit 1 with a `[fatal]` line) instead of falling back to local files.
   Production databases are MongoDB (`MONGO_URL`) or PostgreSQL (`POSTGRES_URL`); SQLite/MySQL are optional extras that the Docker image leaves out.
 - `GET /health` shows version, storage, uptime, memory and session states (no phone numbers). After each deploy you also get a `🟢 Bot online` message in your own chat.
+- `GET /metrics` shows counters, problem counts, live memory and session counts as JSON (`?format=prom` for Prometheus text). No phone numbers.
 
 ## Run
     cp .env.example .env              # set ONE database URL (or leave blank for JSON files) and ADMIN_NUMBER (your own number, country code first)
@@ -23,7 +24,7 @@ Link it (WhatsApp > Linked devices > Link with phone number). From then on, in y
 
     .admin                       # numbered admin menu: Customers / Add customer / System (opens in your own chat)
     .admin add acme 2348012345678 "Acme Fashion" 30   # id, number, label, trial days -> the pairing code arrives in this chat
-    .admin list | status | pause <id> | resume <id> | extend <id> <days> | restart <id>   # text versions
+    .admin list | status | problems | pause <id> | resume <id> | extend <id> <days> | restart <id>   # text versions
     .menu                        # each reseller's dashboard: Items, Posting, AI customer care, Vendor groups, Settings
     .source add [name] | list    # add a vendor group: pick it from your own group list (most vendor groups are locked, so you can't type in them)
     .target add [name] | list    # add one of YOUR customer groups to post approved items to (same picker)
@@ -97,6 +98,14 @@ Image work uses **sharp** (a native image library). It is a real dependency, pin
   - A picture that is clearly different is untouched; if the photo cannot be downloaded or decoded, the item is created without a fingerprint, as before.
   - Cost of the check: the first photo of each new vendor post is downloaded once at intake (behind the same one-image-at-a-time gate as posting) to read its fingerprint; photo bytes are still not stored.
 
+## Problems, metrics and memory (stage 9)
+You can see what is going wrong without reading raw server logs.
+
+- **Admin menu → 🩺 Problems** (appended last, option 8, so the earlier administration options keep their numbers) and **`.admin problems`**: counts since start (messages, commands, posts sent/failed, AI replies/failures), warnings and errors, memory, and the latest 8 warnings/errors with time, customer id and event. The full list holds the last 50; it is kept in memory only and resets when the bot restarts. `.admin status` also shows the warning/error counts.
+- **`GET /metrics`** returns JSON: counters (messages, commands, posts, items, AI replies, reconnects, alerts, errors, warnings), problem counts, live memory (rss, heap used/total, external), session counts and the memory limits. `GET /metrics?format=prom` returns the same figures as Prometheus text for a dashboard. Like `/health` it has no login and exposes no phone numbers or message text.
+- **Structured logs**: set `LOG_FORMAT=json` and every bot log line becomes one JSON object: `{ts, level, event, msg, ...fields}`, with `tenant`, `plugin`, `productId`, `jobId`, `error` and so on where they apply. Event names include `boot`, `session.online`, `session.closed`, `session.reconnecting`, `session.halted`, `post.sent`, `post.failed`, `item.created`, `item.repost`, `ai.reply`, `ai.handoff`, `ai.error` and `plugin.error`. The default stays the old plain `[tag] message` text; `LOG_LEVEL` still only silences or enables the Baileys library's own logs.
+- **`npm run profile`** (or `node --expose-gc scripts/profileMemory.mjs 0 1 2 3 5`) opens that many real Baileys sockets (unlinked) with one fully warmed tenant runtime each and prints RSS, heap used, per-session cost and how many sessions fit under `MEM_SOFT_MB` / `MEM_HARD_MB`. Measured in the build workspace on Node 24 (2026-12-26): about 186MB base with no sockets (about 246MB for the full bot with plugins) and **about 14MB per unlinked session**. The doctor's rough estimate is now `200 + 30 × MAX_SESSIONS` MB. Unlinked sockets use less than linked, busy ones (Signal keys, traffic, photo spikes), so re-check on the production host: `/health` `rssMb` and `/metrics` with real customers online. With the defaults on a 512MB host (`MAX_SESSIONS=3`, soft 380, hard 460) there is room to spare.
+
 ## AI keys and models
 Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` for any OpenAI-compatible service) in the host's environment: just the key, no quotes or spaces. Leave `GROQ_MODEL` / `GEMINI_MODEL` unset to use the built-in lists of current models (providers retire models: Groq's llama-3.3-70b-versatile and Gemini's 2.5-flash both stopped working in 2026). Type **`.ai check`** in your own chat to test every provider and model live; it shows the provider's own error and what to change.
 
@@ -145,7 +154,7 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `A
 ## Tests
     npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
                 # 7 group-picker, 5 deployment, 22 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
-                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) 5 delete-customer, 7 stage-8a (auto-approve, set hour, caption header/footer), 5 multi-item orders, 5 Status/DM intake and 8 stage-8d (logo watermark, duplicate photos) = 171 checks.
+                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) 5 delete-customer, 7 stage-8a (auto-approve, set hour, caption header/footer), 5 multi-item orders, 5 Status/DM intake 8 stage-8d (logo watermark, duplicate photos) and 5 stage-9 (metrics, structured logs, Problems screen, `/metrics`) = 176 checks.
                 # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)
@@ -154,3 +163,4 @@ Everything in stage 6 (order conversation with real customers, payment/delivery 
 Real vendor message shapes (album headers, file hashes), real AI answers (model names and quality), how real customers' status/group replies arrive, downloading and re-sending real photos, status posts actually appearing,
 whether WhatsApp tolerates the posting pace on a real number, memory per *online* session.
 Please send me captions your vendors really use that the preview gets wrong.
+Stage 9 memory profiling used unlinked Baileys sockets on the sandbox: memory per linked, busy session on the production host is still unmeasured (watch `/health` `rssMb` and `/metrics`).

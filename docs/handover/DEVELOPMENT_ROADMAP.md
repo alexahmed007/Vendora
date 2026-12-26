@@ -52,8 +52,9 @@ Delivered: auto-approve for trusted vendors, post from a chosen hour, caption he
 5. Dependencies: pilot feedback; Stage 6.
 6–9. Testing: fixtures of real vendor status/DM shapes (get from the pilot); acceptance: items from status/DM sources appear in Items with correct parsing; auto-approve never posts an unsure price.
 
-## STAGE 9 — Scale and polish (📋 PROPOSED / optional)
-Features: tenant sharding across workers (each tenant on exactly one worker; `mutate` locks are in-process); optional web dashboard (the assistant once suggested it as an optional later layer — NOT approved); observability (metrics, structured logs); i18n; data-protection tooling (export/delete a customer's data, retention policy; NDPR review ❓); CI; Postgres adapter verification; load/memory profiling with real session counts.
+## STAGE 9 — Scale and polish (🚧 PARTIAL: v0.7.0 built load/memory profiling and observability; the rest is 📋 PROPOSED)
+✅ Done 2026-12-26 (v0.7.0, 176 checks): **load/memory profiling** (`scripts/profileMemory.mjs`, `npm run profile`; measured ~14MB per unlinked Baileys session, base ~186–246MB on the sandbox) and **observability** (in-process counters + bounded Problems ring, `GET /metrics` JSON / `?format=prom`, `LOG_FORMAT=json` structured logs, Admin → 🩺 Problems as option 8, `.admin problems`). See CURRENT_PROJECT_STATUS.md.
+Still proposed/optional: tenant sharding across workers (each tenant on exactly one worker; `mutate` locks are in-process); optional web dashboard (NOT approved); i18n; data-protection tooling (export/delete a customer's data, retention policy; NDPR review ❓); CI; Postgres adapter verification.
 Acceptance and tests to be defined when approved.
 
 ---------------------------------------------------------------------------

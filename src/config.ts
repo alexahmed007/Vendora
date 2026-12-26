@@ -15,6 +15,8 @@ export const config = {
   prefix: process.env.PREFIX || '.',
   timeZone: process.env.TIMEZONE || 'Africa/Lagos',
   logLevel: process.env.LOG_LEVEL || 'silent',
+  /** 'text' keeps the plain `[tag] message` lines; 'json' writes one JSON object per line (LOG_FORMAT=json). */
+  logFormat: (process.env.LOG_FORMAT || 'text').toLowerCase() === 'json' ? 'json' : 'text',
 
   // The platform admin: the number of the control tenant (yours). Only that tenant's owner
   // can run .admin commands, and pairing codes for new customers are sent to this chat.

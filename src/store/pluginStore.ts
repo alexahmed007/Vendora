@@ -4,6 +4,7 @@ const require = createRequire(import.meta.url);
 
 import fs from 'fs';
 import path from 'path';
+import { logLine } from '../core/log.js';
 
 const MONGO_URL    = process.env.MONGO_URL;
 const POSTGRES_URL = process.env.POSTGRES_URL;
@@ -48,7 +49,7 @@ let _adapter: Promise<Adapter> | null = null;
 export function getAdapter(): Promise<Adapter> {
   if (!_adapter) {
     _adapter = _initAdapter().then((a) => {
-      console.log(`[store] using ${a.name} backend${a.name === 'file' ? ' (./data, lost on redeploys: set MONGO_URL / POSTGRES_URL / MYSQL_URL / DB_URL for production)' : ''}`);
+      logLine('info', 'store', `using ${a.name} backend${a.name === 'file' ? ' (./data, lost on redeploys: set MONGO_URL / POSTGRES_URL / MYSQL_URL / DB_URL for production)' : ''}`, { backend: a.name });
       return a;
     });
   }
@@ -61,7 +62,7 @@ export function getAdapter(): Promise<Adapter> {
  * the host restart us. Set ALLOW_FILE_FALLBACK=true to get the old behaviour (development only).
  */
 function dbFailure(name: string, err: any): void {
-  console.error(`[pluginStore] ${name} adapter initialization failed:`, err?.message ?? err);
+  logLine('error', 'pluginStore', `${name} adapter initialization failed: ${err?.message ?? err}`, { backend: name, error: err?.message ?? String(err) });
   if (process.env.ALLOW_FILE_FALLBACK !== 'true') {
     throw new Error(`${name} is configured but unreachable (${err?.message ?? err}). Refusing to fall back to local files; fix the connection or set ALLOW_FILE_FALLBACK=true.`);
   }
@@ -409,7 +410,7 @@ function makeStore(namespace: string, tableName: string | undefined, isRoot: boo
         const a = await adapter();
         return await a.get(physical, key);
       } catch (err: any) {
-        console.error(`${tag} get("${key}"):`, err.message);
+        logLine('error', `pluginStore:${physical}`, `get("${key}"): ${err.message}`, { error: err.message });
         return null;
       }
     },
@@ -419,7 +420,7 @@ function makeStore(namespace: string, tableName: string | undefined, isRoot: boo
         const a = await adapter();
         await a.set(physical, key, value);
       } catch (err: any) {
-        console.error(`${tag} set("${key}"):`, err.message);
+        logLine('error', `pluginStore:${physical}`, `set("${key}"): ${err.message}`, { error: err.message });
       }
     },
 
@@ -428,7 +429,7 @@ function makeStore(namespace: string, tableName: string | undefined, isRoot: boo
         const a = await adapter();
         await a.del(physical, key);
       } catch (err: any) {
-        console.error(`${tag} del("${key}"):`, err.message);
+        logLine('error', `pluginStore:${physical}`, `del("${key}"): ${err.message}`, { error: err.message });
       }
     },
 
@@ -437,7 +438,7 @@ function makeStore(namespace: string, tableName: string | undefined, isRoot: boo
         const a = await adapter();
         return await a.getAll(physical);
       } catch (err: any) {
-        console.error(`${tag} getAll():`, err.message);
+        logLine('error', `pluginStore:${physical}`, `getAll(): ${err.message}`, { error: err.message });
         return {};
       }
     },

@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { definePlugin } from '../core/plugin.js';
+import { counter, problemCounts, recentProblems } from '../core/metrics.js';
 import { rssMb } from '../core/memoryGuard.js';
 import type { SessionManager } from '../core/sessionManager.js';
 import { getAdapter } from '../store/pluginStore.js';
@@ -24,6 +25,7 @@ const HELP = [
   '.admin billing                                who is ending soon, who has lapsed',
   '.admin delete <id>                            delete a customer AND their data (asks you to confirm)',
   '.admin stats                                  how busy each customer is (counts only)',
+  '.admin problems                               errors and warnings since start, newest first',
 ].join('\n');
 
 const asDays = (v: string | undefined): number | null => {
@@ -72,6 +74,30 @@ const startNote = (r: 'started' | 'expired' | 'full', t: TenantRecord): string =
     : r === 'expired' ? `⏹️ ${t.label || t.id}’s plan ended on ${dateOf(t)}. Choose *Extend 7 days* or *Extend 30 days* first; that starts them again.`
       : '⚠️ Couldn’t start (at capacity or memory guard closed). Check System.';
 
+/** The Problems screen and `.admin problems`: counts since start and the latest warnings/errors (no log reading needed). */
+function problemsText(now = Date.now()): string {
+  const pc = problemCounts();
+  const mem = process.memoryUsage();
+  const n = (x: number, one: string, many = `${one}s`) => `${x} ${x === 1 ? one : many}`;
+  const lines = [
+    `Since start: ${n(counter('messages_received'), 'message')} · ${n(counter('commands'), 'command')} · ${n(counter('posts_sent'), 'post')} sent (${counter('posts_failed')} failed) · ${n(counter('ai_replies'), 'AI reply', 'AI replies')} (${counter('ai_failures')} failed)`,
+    `Problems: ${n(pc.error, 'error')} · ${n(pc.warn, 'warning')}`,
+    `Memory: ${rssMb()}MB (heap ${Math.round(mem.heapUsed / 1048576)}MB · external ${Math.round(mem.external / 1048576)}MB)`,
+  ];
+  const recent = recentProblems(8);
+  if (!recent.length) lines.push('', 'No warnings or errors since start ✅');
+  else {
+    const when = new Intl.DateTimeFormat('en-GB', { timeZone: config.timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
+    lines.push('', 'Latest (newest first):');
+    for (const p of recent) {
+      const text = p.msg.length > 80 ? `${p.msg.slice(0, 79)}…` : p.msg;
+      lines.push(`• ${p.level === 'error' ? '❌' : '⚠️'} ${when.format(new Date(p.at))}${p.tenant ? ` · ${p.tenant}` : ''} · ${text}`);
+    }
+  }
+  lines.push('', 'Full counters: /metrics (JSON) · /metrics?format=prom');
+  return lines.join('\n');
+}
+
 // ── the admin menu (numbered, answered in your own chat) ─────────────────────
 
 function adminScreens(sessions: SessionManager): ScreenMap {
@@ -95,12 +121,14 @@ function adminScreens(sessions: SessionManager): ScreenMap {
             { label: '📈 Activity', value: 'activity', description: 'Posts, replies and orders per customer' },
             { label: '📣 Message customers', value: 'notice', description: 'One notice to every live customer' },
             { label: '🔄 Refresh', value: 'refresh' },
+            { label: '🩺 Problems', value: 'problems', description: 'Errors, warnings and counts since start' },
           ],
         };
       },
       async select(value, app) {
         if (value === 'customers') return go('customers', { page: 0 });
         if (value === 'system') return go('system');
+        if (value === 'problems') return go('problems');
         if (value === 'billing') return go('billing');
         if (value === 'activity') return go('activity');
         if (value === 'notice') {
@@ -304,6 +332,13 @@ function adminScreens(sessions: SessionManager): ScreenMap {
       },
       select: () => stay(),
     },
+
+    problems: {
+      async view() {
+        return { title: 'Problems', text: problemsText(), options: [{ label: '🔄 Refresh', value: 'refresh' }] };
+      },
+      select: () => stay(),
+    },
   };
 }
 
@@ -354,10 +389,17 @@ export default definePlugin({
 
           case 'status': {
             const running = sessions.list();
+            const pc = problemCounts();
             await c.replyPrivate(
               `Memory: ${rssMb()}MB (soft ${config.memSoftMb} / hard ${config.memHardMb})\nSessions: ${running.length}/${config.maxSessions}\n` +
-                running.map((x) => `• ${x.id}: ${x.state}`).join('\n'),
+                running.map((x) => `• ${x.id}: ${x.state}`).join('\n') +
+                `\nProblems since start: ${pc.error} error${pc.error === 1 ? '' : 's'} · ${pc.warn} warning${pc.warn === 1 ? '' : 's'} (.admin problems)`,
             );
+            return;
+          }
+
+          case 'problems': {
+            await c.replyPrivate(`🩺 *Problems*\n${problemsText()}`);
             return;
           }
 

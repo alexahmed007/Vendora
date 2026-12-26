@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { tenantStore, type Store } from '../store/tenantStore.js';
 import { digits, type TenantRecord } from '../store/tenants.js';
 import { TtlCache } from './ttlCache.js';
+import { logLine } from './log.js';
 
 export type TenantState = 'stopped' | 'connecting' | 'online' | 'offline';
 
@@ -160,8 +161,8 @@ export class TenantContext {
 
   // ── logging ─────────────────────────────────────────────────────────────
   readonly log = {
-    info: (msg: string) => console.log(`[${this.id}] ${msg}`),
-    warn: (msg: string) => console.warn(`[${this.id}] ${msg}`),
-    error: (msg: string) => console.error(`[${this.id}] ${msg}`),
+    info: (msg: string) => logLine('info', 'log', msg, { tenant: this.id }),
+    warn: (msg: string) => logLine('warn', 'log', msg, { tenant: this.id }),
+    error: (msg: string) => logLine('error', 'log', msg, { tenant: this.id }),
   };
 }

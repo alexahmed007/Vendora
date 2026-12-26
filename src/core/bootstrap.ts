@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { createTenant, getTenant, listTenants, type TenantRecord } from '../store/tenants.js';
+import { logLine } from './log.js';
 
 /**
  * Make sure the platform admin's own account exists as the "control" tenant, so setting
@@ -15,15 +16,14 @@ export async function ensureControlTenant(adminNumber: string = config.adminNumb
   if (existing) return existing;
 
   if (await getTenant('control')) {
-    console.error(
-      `[bootstrap] ADMIN_NUMBER is ${adminNumber}, but a tenant called "control" already exists with a different number. ` +
-        'Fix ADMIN_NUMBER, or change that tenant, then restart. Not creating anything.',
-    );
+    logLine('error', 'bootstrap',
+      `ADMIN_NUMBER is ${adminNumber}, but a tenant called "control" already exists with a different number. ` +
+        'Fix ADMIN_NUMBER, or change that tenant, then restart. Not creating anything.');
     return null;
   }
 
   const created = await createTenant({ id: 'control', number: adminNumber, label: 'Control (admin)', plan: 'admin' });
-  console.log(`[bootstrap] created the control tenant for ADMIN_NUMBER (${adminNumber}); a pairing code will print next`);
+  logLine('info', 'bootstrap', `created the control tenant for ADMIN_NUMBER (${adminNumber}); a pairing code will print next`);
   return created;
 }
 

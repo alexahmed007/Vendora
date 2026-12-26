@@ -1,6 +1,12 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.5.0)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-26, v0.7.0)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
+
+**New in 0.7.0 (Stage 9: memory profile, metrics, structured logs):**
+- **KI-45** Memory numbers come from `scripts/profileMemory.mjs` with **unlinked** real Baileys sockets on the sandbox (Node 24): base ~186MB (profiler; full bot ~246MB), ~14MB per session. Linked, busy sessions (Signal key cache, traffic) and photo decoding can use more. Real memory per session on the production host is still unmeasured: watch `/health` `rssMb` and `/metrics` and tune `MAX_SESSIONS` there. The doctor estimate (`200 + 30*n` MB) is a rough guard, not a measurement.
+- **KI-46** Metrics counters and the Problems list are in memory only and reset on every restart. `/metrics` is unauthenticated like `/health`; it shows aggregate counters, counts and gauges only (no phone numbers, no message text). Problem messages are shown only in the admin's WhatsApp screen.
+- **KI-47** JSON logs apply only when `LOG_FORMAT=json`; the default stays `[tag] message` text. `LOG_LEVEL` still controls only the Baileys pino logger. A few CLI outputs (doctor, cli) stay plain text by design. Event names are not a stable public schema yet.
+- **KI-48** The Problems list keeps the last 50 warnings/errors (8 on screen, messages truncated to 80 chars). Routine warnings (reconnects, skipped photo fingerprints, blocked AI replies, retried posts) will fill it; a high count is not by itself a fault.
 
 **New in 0.6.0 (Stage 8d: logo watermark, duplicate photos):**
 - **KI-41** Duplicate detection is a heuristic: an 8-bit (of 64) difference-hash distance, comparing only the FIRST photo of each item. Re-compressed/resized copies of a clean product photo came out 6 bits apart in tests, while different made-up photos were far apart; real vendor photos (watermarks, collages, screenshots of the same product from different angles, heavy overlays) have NOT been tested. If it misses look-alikes, raise `PHASH_MAX_DISTANCE`; if unrelated products get flagged, lower it. Items created before v0.6.0 have no fingerprint and cannot be matched against.
@@ -74,7 +80,7 @@ Everything below was tested only with simulated messages unless stated.
 5. ⚠️ Group-reply detection (customer quoting a bot post) and status-reply detection (`contextInfo.remoteJid === 'status@broadcast'`).
 6. ⚠️ AI: real model output quality, default model names (now `openai/gpt-oss-120b`, `gemini-flash-latest` / `gemini-3.8-flash`; the old `llama-3.3-70b-versatile` and `gemini-2.5-flash` are retired) existence, latency, Pidgin handling, guard false positives.
 7. ⚠️ `groupFetchAllParticipating` fields (`announce`, participants' `admin`, LID/phoneNumber) on real accounts; memory spike for accounts in many large groups.
-8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory per online session (estimates: ~150 MB base + ~70 MB/session; unmeasured), single-instance rolling deploy behavior.
+8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory per online session (Stage 9 measured ~14MB per unlinked socket plus ~186–246MB base on the sandbox; linked sessions on the real host still unmeasured), single-instance rolling deploy behavior.
 9. ⚠️ Broadcast delivery and opt-in flows; order conversation with real customers.
 10. ⚠️ The pilot has no recorded results.
 
@@ -84,7 +90,7 @@ Everything below was tested only with simulated messages unless stated.
 - No data-migration mechanism (settings merge with defaults; Product fields optional).
 - Single process, single instance only; no sharding design beyond "a tenant must live on exactly one worker" (and `mutate` locks are in-process only).
 - File-store adapter is dev-only; Mongo/Postgres only in production.
-- Observability: console logs only; no metrics/alerts besides owner/admin WhatsApp notices and `/health`.
+- Observability: `/health` + `/metrics` (JSON/Prometheus text), in-process counters, admin Problems screen and optional JSON logs (`LOG_FORMAT=json`); no external metrics/log service yet. No CI.
 - No per-tenant plugin enable flags; no per-tenant command prefix.
 - Hot reload not supported (ESM cache).
 - `docs/DEPLOY.md` is Koyeb-specific.

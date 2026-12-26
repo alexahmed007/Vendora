@@ -76,6 +76,13 @@ IDs are stable references used by the other handover files.
 - **A new table goes in `TENANT_NAMESPACES`** (`phash_index` and `assets` were added; smoke12 proves nothing was left out).
 - **New menu options are appended** (Settings → Logo watermark is option 16), so old numbers do not move. The photo prompt (`askImage`) accepts an image message or a swipe-reply and `cancel` stops, like `askText`.
 
+## K. Stage 9 decisions (2026-12-26) — memory profiling + observability
+- **Profiling uses real Baileys sockets, not a simulation**: `scripts/profileMemory.mjs` opens unlinked sockets (stop at QR) with the same options as `SessionManager`, in a fresh child process per session count, plus one warmed `TenantContext` each. Because unlinked sockets are a floor, the result is reported as "about 14MB per unlinked session; linked/busy sessions can use more" and the user is told to confirm on the host with `/health` and `/metrics`. No factory/simulation hook was added to production code for this.
+- **`LOG_FORMAT=json` is opt-in; text stays the default** so existing logs, docs and tests keep their `[tag] message` look. `LOG_LEVEL` stays the Baileys pino level only.
+- **Warnings/errors feed one bounded Problems ring (last 50) in memory**, exposed in the admin's WhatsApp screen (last 8) but NOT in `/metrics` (its message text could contain a phone number). `/metrics` shows counts only, has no login like `/health`, and offers JSON by default plus `?format=prom`.
+- **The Problems admin option is appended last (option 8)** so existing admin menu numbers do not move. The problems counts use the same `n()` pluralisation as the rest of the bot.
+- **`scripts/profileMemory.mjs` is excluded from `npm test`** (it opens real network sockets and takes ~25s); `smoke17` checks the wiring, the log/metrics code, `/metrics` from a child process, and the Problems screen.
+
 ## G. Features explicitly approved vs not approved
 - Approved/requested: everything in D-01..D-10, D-25..D-26, Stage 6 ("go to stage 6") including price bands, the deploy kit + pilot, the group picker, the numbered menu swap, admin bootstrap from ADMIN_NUMBER, extension behavior.
 - Suggested by the assistant but NOT yet explicitly approved (treat as proposals): the stage numbering for 7/8, auto-approve for trusted vendors, importing items from vendors' statuses/DMs, logo watermark, perceptual-hash dedupe, renewal reminders, billing tooling, optional web dashboard, per-tenant plugin enable flags, marginal ("tax-bracket") price-band mode.

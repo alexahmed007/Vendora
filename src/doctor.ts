@@ -80,11 +80,13 @@ try {
 
 // Memory
 const heapArg = /max-old-space-size=(\d+)/.exec(`${process.env.NODE_OPTIONS ?? ''} ${process.execArgv.join(' ')}`)?.[1];
-const estimate = 150 + 70 * config.maxSessions; // rough: base process + per online session
+// Stage 9 measurement (scripts/profileMemory.mjs): base process ~200MB + ~14MB per unlinked Baileys session; allow ~30MB
+// per session for linked, busy sessions and photo spikes. A rough guard only: /health and /metrics show the real numbers.
+const estimate = 200 + 30 * config.maxSessions;
 if (!heapArg) say('warn', 'No heap limit set. On a 512MB host add NODE_OPTIONS=--max-old-space-size=350 (the Docker image does this).');
 else say('pass', `Heap limit ${heapArg}MB`);
 estimate > config.memHardMb
-  ? say('warn', `MAX_SESSIONS=${config.maxSessions} needs roughly ${estimate}MB but MEM_HARD_MB is ${config.memHardMb}. Lower MAX_SESSIONS (2 is a safe start on 512MB) or use a bigger instance. These numbers are estimates: watch /health for real memory use.`)
+  ? say('warn', `MAX_SESSIONS=${config.maxSessions} needs roughly ${estimate}MB but MEM_HARD_MB is ${config.memHardMb}. Lower MAX_SESSIONS (2 is a safe start on 512MB) or use a bigger instance. These numbers are estimates: watch /health and /metrics for real memory use.`)
   : say('pass', `MAX_SESSIONS=${config.maxSessions} (about ${estimate}MB estimated, limit ${config.memHardMb}MB)`);
 
 console.log(state.worst === 'fail' ? '\nNot ready: fix the ❌ items above.' : state.worst === 'warn' ? '\nReady, with warnings.' : '\nAll good.');

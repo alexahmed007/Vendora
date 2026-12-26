@@ -32,7 +32,7 @@ assert.equal(r.status, 1); assert.match(r.stdout, /❌ Storage is local files\. 
 r = doctor({ ADMIN_NUMBER: '123', TIMEZONE: 'Mars/Olympus' });
 assert.equal(r.status, 1); assert.match(r.stdout, /doesn't look like a phone number/); assert.match(r.stdout, /not a valid time zone/);
 r = doctor({ ADMIN_NUMBER: '2348012345678', MAX_SESSIONS: '10', NODE_OPTIONS: '--max-old-space-size=350' });
-assert.match(r.stdout, /MAX_SESSIONS=10 needs roughly 850MB but MEM_HARD_MB is 460/);
+assert.match(r.stdout, /MAX_SESSIONS=10 needs roughly 500MB but MEM_HARD_MB is 460/);
 r = doctor({ ADMIN_NUMBER: '2348012345678', GROQ_API_KEY: 'k' }); assert.match(r.stdout, /AI customer care: 1 provider configured/);
 r = doctor({ ADMIN_NUMBER: '2348012345678', MONGO_URL: 'mongodb://127.0.0.1:1/x?serverSelectionTimeoutMS=800' });
 assert.equal(r.status, 1); assert.match(r.stdout, /❌ The database you configured could not be used/);

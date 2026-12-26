@@ -1,6 +1,6 @@
 # MASTER TODO (every outstanding item found in the conversation)
 
-> Updated 2026-12-22 (v0.6.0, 171 checks): Stages 6, 7, 8 and 8d are done. Stage 8d = logo watermark + duplicate photos (sharp accepted as a native dependency). The sections below are historical except the ticked lines in section 2. Earlier note — Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
+> Updated 2026-12-26 (v0.7.0, 176 checks): Stages 6, 7, 8, 8d and the first two Stage 9 items (memory profiling, observability: metrics + structured logs + Problems screen) are done. Stage 8d = logo watermark + duplicate photos (sharp accepted as a native dependency). The sections below are historical except the ticked lines in section 2. Earlier note — Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
 
 Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-dependent. Items marked "already in code" exist but are unverified.
 
@@ -55,7 +55,7 @@ Later (proposed, see roadmap): [x] renewal reminders (0.4.0) · [x] billing/paym
 ## 9. Deployment and infrastructure
 - [ ] (U) Confirm Render plan (sleep/spin-down?) and write `docs/DEPLOY_RENDER.md` (Koyeb guide exists).
 - [ ] Build the Docker image on a machine with Docker and fix anything the simulation missed.
-- [ ] Measure real memory per online session (`/health` `rssMb`) and set MAX_SESSIONS accordingly.
+- [x] (done 2026-12-26, v0.7.0) Measure memory per session with `scripts/profileMemory.mjs` (~14MB per unlinked socket, base ~186–246MB on Node 24; doctor estimate now 200+30*n). Still to confirm real linked-session memory on the production host via `/health` and `/metrics`.
 - [ ] Ensure exactly one instance; verify the rolling-deploy takeover behavior on the real host.
 
 ## 10. Documentation
