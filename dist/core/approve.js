@@ -1,7 +1,7 @@
 import { getProduct, saveProduct } from './catalog.js';
 import { enqueueProduct } from './publisher.js';
 /** Approve items and queue them for posting. Shared by the item screen and "approve all". */
-export async function approveItems(ctx, ids, opts = {}) {
+export async function approveItems(ctx, ids) {
     let approved = 0;
     let queuedItems = 0;
     let noTargets = false;
@@ -12,7 +12,7 @@ export async function approveItems(ctx, ids, opts = {}) {
         p.status = 'approved';
         await saveProduct(ctx, p);
         approved++;
-        const r = await enqueueProduct(ctx, id, opts);
+        const r = await enqueueProduct(ctx, id);
         if (r.queued > 0)
             queuedItems++;
         if (r.reason === 'no-targets')

@@ -8,8 +8,6 @@ import { inQuietHours, localParts } from '../lib/postingPolicy.js';
 import { searchProducts } from '../lib/productSearch.js';
 import { GENERIC_FORBIDDEN, checkReply, isAffirmative, isBargain, isNoReplyText, isOrderIntent, needsHuman, parseHandoff } from '../lib/replyGuard.js';
 import { throughAiGate } from './ai.js';
-import { logLine } from './log.js';
-import { count } from './metrics.js';
 import { listProducts } from './catalog.js';
 import { addAiLog, addLead } from './leads.js';
 import { hasActiveOrder, orderTurn } from './orderChat.js';
@@ -93,7 +91,6 @@ export async function answerInquiry(ctx, q, deps) {
     let focus = q.productId ? (all.find((p) => p.id === q.productId) ?? null) : null;
     let candidates = [];
     let topScore = 0;
-    let focusFresh = focus !== null; // false when the item is only remembered from earlier in the chat
     if (!focus && text) {
         const hits = searchProducts(text, all.map((p) => ({ id: p.id, text: p.rawCaption, createdAt: p.createdAt })));
         topScore = hits[0]?.score ?? 0;
@@ -101,12 +98,9 @@ export async function answerInquiry(ctx, q, deps) {
         if (hits.length === 1 || (hits.length > 1 && hits[0].score - hits[1].score >= 0.25)) {
             focus = candidates[0];
             candidates = [];
-            focusFresh = true;
         }
-        else if (hits.length === 0 && mem.productId) {
-            focus = all.find((p) => p.id === mem.productId) ?? null;
-            focusFresh = false;
-        } // "and the blue one?"
+        else if (hits.length === 0 && mem.productId)
+            focus = all.find((p) => p.id === mem.productId) ?? null; // "and the blue one?"
     }
     const shown = focus ? [focus] : candidates;
     // The owner's own number is also their personal number: don't start a conversation with someone who isn't asking about the shop.
@@ -118,7 +112,7 @@ export async function answerInquiry(ctx, q, deps) {
     const facts = [];
     const prices = [];
     for (const p of shown) {
-        const r = renderProduct(p, settings, vendors.find((v) => v.chatId === p.vendorChatId) ?? null, { template: false }); // facts for the assistant, not your marketing lines
+        const r = renderProduct(p, settings, vendors.find((v) => v.chatId === p.vendorChatId) ?? null);
         if (r.price !== null)
             prices.push(r.price);
         facts.push({ title: titleOf(r.caption), caption: r.caption, price: r.price !== null ? formatMoney(r.price, settings.currencySymbol) : null, soldOut: p.status === 'soldout' });
@@ -156,7 +150,7 @@ export async function answerInquiry(ctx, q, deps) {
         if (!deps.test) {
             const turn = await orderTurn(ctx, q, {
                 text,
-                item: focus ? { productId: focus.id, title: itemTitle, unitPrice: facts[0]?.price !== null && prices.length ? prices[0] : null, stock: focus.stock ?? null, soldOut: focus.status === 'soldout', fresh: focusFresh } : null,
+                item: focus ? { productId: focus.id, title: itemTitle, unitPrice: facts[0]?.price !== null && prices.length ? prices[0] : null, stock: focus.stock ?? null, soldOut: focus.status === 'soldout' } : null,
                 startsOrder, settings, now,
             });
             nudge = turn.nudge;
@@ -193,8 +187,7 @@ export async function answerInquiry(ctx, q, deps) {
         raw = await throughAiGate(config.aiMaxConcurrent, () => deps.ai.complete({ system, messages: buildMessages(mem.history, text), maxTokens: 250, temperature: 0.3 }));
     }
     catch (err) {
-        count('ai_failures');
-        logLine('error', 'ai.error', `ai: ${err.message}`, { tenant: ctx.id, error: err.message });
+        ctx.log.error(`ai: ${err.message}`);
         return handoff(MESSAGES.hold, 'question', 'ai-unavailable');
     }
     const parsed = parseHandoff(raw);
@@ -204,7 +197,7 @@ export async function answerInquiry(ctx, q, deps) {
         forbiddenTerms: [...GENERIC_FORBIDDEN, ...vendors.map((v) => v.name), ...shown.map((p) => p.vendorName)],
     });
     if (!guard.ok) {
-        logLine('warn', 'ai.reply_blocked', `ai reply blocked (${guard.reason}${guard.detail ? `: ${guard.detail}` : ''})`, { tenant: ctx.id, reason: guard.reason, ...(guard.detail ? { detail: guard.detail } : {}) });
+        ctx.log.warn(`ai reply blocked (${guard.reason}${guard.detail ? `: ${guard.detail}` : ''})`);
         return handoff(MESSAGES.hold, 'question', `guard:${guard.reason}`);
     }
     if (parsed.handoff)

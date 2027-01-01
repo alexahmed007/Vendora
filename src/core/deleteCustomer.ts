@@ -1,7 +1,6 @@
 import { deleteTenant, getTenant, patchTenant } from '../store/tenants.js';
 import { isControlTenant, listPayments } from './billing.js';
 import { purgeTenantData } from './purge.js';
-import { clearWebAuth } from './webAuth.js';
 import type { SessionManager } from './sessionManager.js';
 
 export interface DeleteResult {
@@ -38,7 +37,6 @@ export async function deleteCustomer(sessions: Pick<SessionManager, 'removeTenan
   let { rows } = await purgeTenantData(id);
   await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(deps.settleMs ?? 1_500);
   rows += (await purgeTenantData(id)).rows;
-  await clearWebAuth(id); // web dashboard codes and sessions for this customer
   await deleteTenant(id);
   return { id, wasRunning, loggedOut, rows, keptPayments: (await listPayments(id)).length };
 }

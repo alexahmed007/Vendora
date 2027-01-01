@@ -2,7 +2,6 @@ import { config } from '../config.js';
 import { tenantStore } from '../store/tenantStore.js';
 import { digits } from '../store/tenants.js';
 import { TtlCache } from './ttlCache.js';
-import { logLine } from './log.js';
 /**
  * Everything a plugin needs to act on behalf of ONE reseller. Plugins receive
  * this instead of a raw socket and never touch module-level state, which is what
@@ -143,8 +142,8 @@ export class TenantContext {
     }
     // ── logging ─────────────────────────────────────────────────────────────
     log = {
-        info: (msg) => logLine('info', 'log', msg, { tenant: this.id }),
-        warn: (msg) => logLine('warn', 'log', msg, { tenant: this.id }),
-        error: (msg) => logLine('error', 'log', msg, { tenant: this.id }),
+        info: (msg) => console.log(`[${this.id}] ${msg}`),
+        warn: (msg) => console.warn(`[${this.id}] ${msg}`),
+        error: (msg) => console.error(`[${this.id}] ${msg}`),
     };
 }

@@ -1,6 +1,4 @@
 import { config } from '../config.js';
-import { logLine } from './log.js';
-import { count } from './metrics.js';
 import { buildIncoming } from './message.js';
 import type { PluginHost } from './pluginHost.js';
 import type { TenantContext } from './tenantContext.js';
@@ -9,13 +7,12 @@ import type { TenantContext } from './tenantContext.js';
 function withTimeout(work: Promise<unknown>, ms: number, label: string): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      count('handler_errors');
-      logLine('warn', 'router', `${label} still running after ${ms}ms, moving on`, { ms });
+      console.warn(`[router] ${label} still running after ${ms}ms, moving on`);
       resolve();
     }, ms);
     work.then(
       () => { clearTimeout(timer); resolve(); },
-      (err) => { count('handler_errors'); logLine('error', 'router', `${label} failed: ${(err as Error)?.message ?? err}`, { error: (err as Error)?.message ?? String(err) }); resolve(); },
+      (err) => { clearTimeout(timer); console.error(`[router] ${label} failed:`, err); resolve(); },
     );
   });
 }
@@ -35,9 +32,7 @@ async function handle(host: PluginHost, ctx: TenantContext, sock: any, raw: any,
   if (!m) return;
   if (appended && Date.now() - m.timestamp > config.catchUpWindowMs) return;
 
-  count('messages_received');
   await host.dispatch(m);
-  count('messages_handled');
 }
 
 /**

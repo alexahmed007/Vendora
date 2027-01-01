@@ -1,5 +1,4 @@
 import { config } from '../config.js';
-import { logLine } from './log.js';
 export const rssMb = () => Math.round(process.memoryUsage().rss / 1024 / 1024);
 /**
  * Two-level watchdog.
@@ -16,14 +15,14 @@ export function startMemoryGuard(hooks) {
         const used = rssMb();
         if (used >= config.memHardMb && !critical) {
             critical = true;
-            logLine('error', 'memory', `${used}MB >= hard limit ${config.memHardMb}MB, shutting down gracefully`, { rssMb: used, limitMb: config.memHardMb });
+            console.error(`[memory] ${used}MB >= hard limit ${config.memHardMb}MB, shutting down gracefully`);
             void hooks.onCritical();
             return;
         }
         const nowPressure = used >= config.memSoftMb;
         if (nowPressure !== pressure) {
             pressure = nowPressure;
-            logLine('warn', 'memory', `${used}MB, ${pressure ? 'above' : 'back under'} soft limit ${config.memSoftMb}MB`, { rssMb: used, limitMb: config.memSoftMb });
+            console.warn(`[memory] ${used}MB, ${pressure ? 'above' : 'back under'} soft limit ${config.memSoftMb}MB`);
             hooks.onPressure(pressure);
         }
         if (pressure)

@@ -2,8 +2,6 @@ import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, } from '@whiskeysockets/baileys';
 import { config } from '../config.js';
-import { logLine } from './log.js';
-import { count } from './metrics.js';
 import { getTenant, listTenants, patchTenant, isRunnable, planEnded } from '../store/tenants.js';
 import { useStoreAuthState } from './dbAuthState.js';
 import { controlFirst } from './bootstrap.js';
@@ -43,17 +41,17 @@ export class SessionManager extends EventEmitter {
         const all = await listTenants();
         const tenants = all.filter((t) => isRunnable(t));
         if (all.length === 0) {
-            logLine('warn', 'sessions', 'no tenants yet. Set ADMIN_NUMBER (your own number, country code first) and restart: the admin account is created automatically.');
+            console.warn('[sessions] no tenants yet. Set ADMIN_NUMBER (your own number, country code first) and restart: the admin account is created automatically.');
         }
         else if (tenants.length === 0) {
-            logLine('warn', 'sessions', `${all.length} tenant(s) found but none runnable (paused, expired or needs_relink). Check: npm run cli -- list`);
+            console.warn(`[sessions] ${all.length} tenant(s) found but none runnable (paused, expired or needs_relink). Check: npm run cli -- list`);
         }
         else {
-            logLine('info', 'sessions', `starting ${Math.min(tenants.length, config.maxSessions)} of ${tenants.length} runnable tenant(s)`, { tenants: tenants.length, maxSessions: config.maxSessions });
+            console.log(`[sessions] starting ${Math.min(tenants.length, config.maxSessions)} of ${tenants.length} runnable tenant(s)`);
         }
         const toStart = controlFirst(tenants).slice(0, config.maxSessions);
         if (tenants.length > toStart.length) {
-            logLine('warn', 'sessions', `${tenants.length} runnable tenants but MAX_SESSIONS=${config.maxSessions}; the rest stay stopped`);
+            console.warn(`[sessions] ${tenants.length} runnable tenants but MAX_SESSIONS=${config.maxSessions}; the rest stay stopped`);
         }
         for (const tenant of toStart) {
             await this.start(tenant);
@@ -67,15 +65,15 @@ export class SessionManager extends EventEmitter {
         if (planEnded(tenant)) {
             // An expired plan never starts (not at boot, not from a menu, not from a stale record): mark it and stop here.
             await patchTenant(tenant.id, { status: 'expired' }).catch(() => undefined);
-            logLine('warn', 'sessions', `${tenant.id}: plan ended, not starting`, { tenant: tenant.id });
+            console.warn(`[sessions] ${tenant.id}: plan ended, not starting`);
             return undefined;
         }
         if (!this.admitting) {
-            logLine('warn', 'sessions', `memory guard is closed; not starting ${tenant.id}`, { tenant: tenant.id });
+            console.warn(`[sessions] memory guard is closed; not starting ${tenant.id}`);
             return undefined;
         }
         if (this.runtimes.size >= config.maxSessions) {
-            logLine('warn', 'sessions', `at MAX_SESSIONS=${config.maxSessions}; not starting ${tenant.id}`, { tenant: tenant.id });
+            console.warn(`[sessions] at MAX_SESSIONS=${config.maxSessions}; not starting ${tenant.id}`);
             return undefined;
         }
         const rt = {
@@ -119,7 +117,7 @@ export class SessionManager extends EventEmitter {
                 loggedOut = true;
             }
             catch (err) {
-                logLine('warn', 'session.logout_failed', `logout before delete failed: ${err.message}`, { tenant: rt.ctx.id, error: err.message });
+                rt.ctx.log.warn(`logout before delete failed: ${err.message}`);
             }
             finally {
                 if (timer)
@@ -155,7 +153,7 @@ export class SessionManager extends EventEmitter {
                     await this.haltRuntime(rt, 'expired', 'plan expired');
             }
             catch (err) {
-                logLine('error', 'sessions', `plan check failed for ${rt.ctx.id}: ${err.message}`, { tenant: rt.ctx.id, error: err.message }); // one bad record must not stop the others being checked
+                console.error(`[sessions] plan check failed for ${rt.ctx.id}: ${err.message}`); // one bad record must not stop the others being checked
             }
         }
     }
@@ -210,7 +208,7 @@ export class SessionManager extends EventEmitter {
                 rt.pairTimer.unref();
             }
             sock.ev.on('creds.update', () => {
-                saveCreds().catch((e) => logLine('error', 'session.creds', `saving credentials failed: ${e.message}`, { tenant: ctx.id, error: e.message }));
+                saveCreds().catch((e) => ctx.log.error(`saving credentials failed: ${e.message}`));
             });
             sock.ev.on('connection.update', (update) => {
                 void this.onConnection(rt, sock, update);
@@ -221,7 +219,7 @@ export class SessionManager extends EventEmitter {
             this.emit('socket', ctx, sock);
         }
         catch (err) {
-            logLine('error', 'session.connect_failed', `connect failed: ${err.message}`, { tenant: ctx.id, error: err.message });
+            ctx.log.error(`connect failed: ${err.message}`);
             this.scheduleReconnect(rt);
         }
         finally {
@@ -280,7 +278,7 @@ export class SessionManager extends EventEmitter {
                 await this.haltRuntime(rt, 'expired', 'plan expired');
                 return;
             }
-            logLine('info', 'session.online', 'connected', { tenant: ctx.id });
+            ctx.log.info('connected');
             this.emit('online', ctx);
             if (!ctx.tenant.welcomedAt) {
                 // First connection since the number was linked: say so once (set before emitting so a quick reconnect can't repeat it).
@@ -298,7 +296,7 @@ export class SessionManager extends EventEmitter {
             clearTimeout(rt.pairTimer);
         ctx.markOffline();
         const code = lastDisconnect?.error?.output?.statusCode;
-        logLine('warn', 'session.closed', `connection closed (${code ?? 'unknown'})`, { tenant: ctx.id, code: code ?? 0 });
+        ctx.log.warn(`connection closed (${code ?? 'unknown'})`);
         this.emit('closed', ctx, code);
         if (rt.stopping)
             return;
@@ -315,7 +313,7 @@ export class SessionManager extends EventEmitter {
                 // Another process owns the session now (a rolling deploy starts the new instance before the old one stops).
                 // Stop here, but leave the stored status alone: that other process is running it, and marking the customer
                 // "paused" would stop them from starting again after the next restart.
-                logLine('error', 'session.replaced', 'connection replaced: another process is using this session', { tenant: ctx.id });
+                ctx.log.error('connection replaced: another process is using this session');
                 await this.haltRuntime(rt, ctx.tenant.status, 'session taken over by another running instance', false);
                 return;
             case DisconnectReason.restartRequired:
@@ -342,7 +340,7 @@ export class SessionManager extends EventEmitter {
             this.emit('pairingCode', ctx, code);
         }
         catch (err) {
-            logLine('error', 'session.pairing', `pairing code request failed: ${err.message}`, { tenant: ctx.id, error: err.message });
+            ctx.log.error(`pairing code request failed: ${err.message}`);
             rt.pairRequested = false;
         }
     }
@@ -351,8 +349,7 @@ export class SessionManager extends EventEmitter {
         rt.retries++;
         const base = Math.min(60_000, 1_000 * 2 ** Math.min(rt.retries, 6));
         const delay = base / 2 + Math.random() * (base / 2); // jitter so tenants don't reconnect in lockstep
-        count('reconnects');
-        logLine('info', 'session.reconnecting', `reconnecting in ${Math.round(delay / 1000)}s (attempt ${rt.retries})`, { tenant: rt.ctx.id, attempt: rt.retries, delaySec: Math.round(delay / 1000) });
+        rt.ctx.log.info(`reconnecting in ${Math.round(delay / 1000)}s (attempt ${rt.retries})`);
         this.emit('reconnecting', rt.ctx, rt.retries);
         this.schedule(rt, delay);
     }
@@ -398,7 +395,7 @@ export class SessionManager extends EventEmitter {
         ctx.tenant.status = status;
         if (persist)
             await patchTenant(ctx.id, { status }).catch(() => undefined);
-        logLine('warn', 'session.halted', `halted: ${why}`, { tenant: ctx.id, why });
+        ctx.log.warn(`halted: ${why}`);
         this.emit('halted', ctx, why);
     }
 }

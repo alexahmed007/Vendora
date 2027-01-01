@@ -1,7 +1,5 @@
 import { readdirSync } from 'node:fs';
 import { config } from '../config.js';
-import { logLine } from './log.js';
-import { count } from './metrics.js';
 import type { IncomingMessage } from './message.js';
 import type { Command, Plugin, Services } from './plugin.js';
 import { attachRouter } from './router.js';
@@ -61,11 +59,11 @@ export class PluginHost {
       const mod = await import(new URL(file, dir).href);
       const plugin = (mod.default ?? mod.plugin) as Plugin | undefined;
       if (!plugin?.name) {
-        logLine('warn', 'plugins', `${file} has no default-exported plugin, skipped`, { file });
+        console.warn(`[plugins] ${file} has no default-exported plugin, skipped`);
         continue;
       }
       this.register(plugin);
-      logLine('info', 'plugins', `loaded ${plugin.name}`, { plugin: plugin.name });
+      console.log(`[plugins] loaded ${plugin.name}`);
     }
   }
 
@@ -90,7 +88,7 @@ export class PluginHost {
       try {
         plugin.onSocket?.(ctx, sock);
       } catch (e) {
-        logLine('error', 'plugin.error', `${plugin.name}.onSocket: ${(e as Error).message}`, { tenant: ctx.id, plugin: plugin.name, error: (e as Error).message });
+        ctx.log.error(`${plugin.name}.onSocket: ${(e as Error).message}`);
       }
     }
     this.startTenant(ctx);
@@ -103,9 +101,9 @@ export class PluginHost {
 
     for (const plugin of this.plugins) {
       try {
-        void Promise.resolve(plugin.onTenantStart?.(ctx)).catch((e) => logLine('error', 'plugin.error', `${plugin.name}.onTenantStart: ${e?.message ?? e}`, { tenant: ctx.id, plugin: plugin.name, error: e?.message ?? String(e) }));
+        void Promise.resolve(plugin.onTenantStart?.(ctx)).catch((e) => ctx.log.error(`${plugin.name}.onTenantStart: ${e?.message ?? e}`));
       } catch (e) {
-        logLine('error', 'plugin.error', `${plugin.name}.onTenantStart: ${(e as Error).message}`, { tenant: ctx.id, plugin: plugin.name, error: (e as Error).message });
+        ctx.log.error(`${plugin.name}.onTenantStart: ${(e as Error).message}`);
       }
 
       for (const schedule of plugin.schedules ?? []) {
@@ -117,7 +115,7 @@ export class PluginHost {
           try {
             await schedule.run(ctx);
           } catch (e) {
-            logLine('error', 'plugin.schedule_error', `${plugin.name}/${schedule.name}: ${(e as Error).message}`, { tenant: ctx.id, plugin: plugin.name, schedule: schedule.name, error: (e as Error).message });
+            ctx.log.error(`${plugin.name}/${schedule.name}: ${(e as Error).message}`);
           } finally {
             running = false;
           }
@@ -147,7 +145,7 @@ export class PluginHost {
       try {
         plugin.onTenantStop?.(ctx);
       } catch (e) {
-        logLine('error', 'plugin.error', `${plugin.name}.onTenantStop: ${(e as Error).message}`, { tenant: ctx.id, plugin: plugin.name, error: (e as Error).message });
+        ctx.log.error(`${plugin.name}.onTenantStop: ${(e as Error).message}`);
       }
     }
   }
@@ -166,7 +164,7 @@ export class PluginHost {
       try {
         if ((await plugin.onMessage(m)) === true) return;
       } catch (e) {
-        logLine('error', 'plugin.error', `${plugin.name}.onMessage: ${(e as Error).message}`, { tenant: m.ctx.id, plugin: plugin.name, error: (e as Error).message });
+        m.ctx.log.error(`${plugin.name}.onMessage: ${(e as Error).message}`);
       }
     }
   }
@@ -195,13 +193,12 @@ export class PluginHost {
     const until = this.cooldowns.get(key);
     if (until && until > now) return;
     this.cooldowns.set(key, now + (command.cooldownMs ?? config.commandCooldownMs));
-    count('commands');
 
     const exec = async () => {
       try {
         await command.run({ ...m, args, prefix: config.prefix, commandName: name });
       } catch (e) {
-        logLine('error', 'command.error', `command ${command.name}: ${(e as Error).stack ?? e}`, { tenant: m.ctx.id, command: command.name, error: (e as Error).message });
+        m.ctx.log.error(`command ${command.name}: ${(e as Error).stack ?? e}`);
         // Only the owner sees error text; customers never get internals.
         if (m.isOwner) await m.reply(`⚠️ ${command.name} failed: ${(e as Error).message}`).catch(() => undefined);
       }

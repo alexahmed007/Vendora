@@ -1,10 +1,7 @@
 import { config } from '../config.js';
-import { logLine } from './log.js';
-import { count } from './metrics.js';
 import { canSendNow, dailyLimit, localParts, nextGapMs } from '../lib/postingPolicy.js';
 import { platformEvents } from './alerts.js';
 import { buildStatusAudience } from './audience.js';
-import { logoBuffer } from './branding.js';
 import { getProduct, listProducts, saveProduct } from './catalog.js';
 import {
   addJobs, countSent, getMeta, jobsForProduct, listJobs, patchMeta, recordSent, saveJob, sentOn,
@@ -50,7 +47,7 @@ const nameOf = (p: { rawCaption: string }) => (p.rawCaption.split('\n')[0] || 'a
 // ── queueing ────────────────────────────────────────────────────────────────
 
 /** Queue an approved item for every place the reseller posts to. */
-export async function enqueueProduct(ctx: TenantContext, productId: string, opts: { notBefore?: number } = {}): Promise<{ queued: number; reason?: 'no-targets' | 'already-queued' | 'missing' }> {
+export async function enqueueProduct(ctx: TenantContext, productId: string): Promise<{ queued: number; reason?: 'no-targets' | 'already-queued' | 'missing' }> {
   const product = await getProduct(ctx, productId);
   if (!product) return { queued: 0, reason: 'missing' };
   if ((await jobsForProduct(ctx, productId)).some((j) => j.state === 'pending' || j.state === 'sending')) return { queued: 0, reason: 'already-queued' };
@@ -60,8 +57,7 @@ export async function enqueueProduct(ctx: TenantContext, productId: string, opts
   if (settings.postToStatus) targets.push({ type: 'status' });
   if (targets.length === 0) return { queued: 0, reason: 'no-targets' };
 
-  const now = Date.now();
-  await addJobs(ctx, productId, targets, now, Math.max(now, opts.notBefore ?? 0));   // a chosen hour only delays the start: the usual limits, gaps and quiet hours still apply
+  await addJobs(ctx, productId, targets);
   product.status = 'queued';
   product.postError = null;
   await saveProduct(ctx, product);
@@ -152,9 +148,6 @@ export async function runOnce(ctx: TenantContext, deps: PublishDeps): Promise<Ru
   }
 
   const caption = renderProduct(product, settings, await getVendor(ctx, product.vendorChatId)).caption;
-  // The reseller's logo goes on photos only, and only when the watermark is switched on and a logo is saved.
-  const logo = settings.watermarkEnabled && product.media.some((m) => m.type === 'image') ? await logoBuffer(ctx).catch(() => null) : null;
-  const payload = { media: product.media, caption, ...(logo ? { watermark: { logo } } : {}) };
   const toJid = job.target.type === 'group' ? job.target.jid : 'status@broadcast';
   job.state = 'sending';
   job.attempts++;
@@ -164,8 +157,8 @@ export async function runOnce(ctx: TenantContext, deps: PublishDeps): Promise<Ru
   try {
     const ids =
       job.target.type === 'group'
-        ? await deps.sender.sendGroup(ctx, job.target.jid, payload)
-        : await deps.sender.sendStatus(ctx, await buildStatusAudience(ctx), payload);
+        ? await deps.sender.sendGroup(ctx, job.target.jid, { media: product.media, caption })
+        : await deps.sender.sendStatus(ctx, await buildStatusAudience(ctx), { media: product.media, caption });
 
     job.state = 'done';
     job.finishedAt = now;
@@ -176,8 +169,6 @@ export async function runOnce(ctx: TenantContext, deps: PublishDeps): Promise<Ru
     await countSent(ctx, day);
     await patchMeta(ctx, { nextSendAt: now + nextGapMs(settings.gapMinSec, settings.gapMaxSec, rand), consecutiveFailures: 0, lastSentAt: now });
     await refreshProductStatus(ctx, product.id);
-    count('posts_sent');
-    logLine('info', 'post.sent', `posted job ${job.id}`, { tenant: ctx.id, jobId: job.id, productId: product.id, target: job.target.type });
     return { kind: 'sent', jobId: job.id };
   } catch (err) {
     const e = classifySendError(err);
@@ -216,13 +207,6 @@ export async function runOnce(ctx: TenantContext, deps: PublishDeps): Promise<Ru
     await saveJob(ctx, job);
     await patchMeta(ctx, { nextSendAt: now + nextGapMs(settings.gapMinSec, settings.gapMaxSec, rand), consecutiveFailures: consecutive, pausedUntil });
     await refreshProductStatus(ctx, product.id);
-    if (state === 'pending') {
-      count('posts_retry');
-      logLine('warn', 'post.retry', `post retry: ${e.message}`, { tenant: ctx.id, jobId: job.id, productId: product.id, kind: e.kind, attempts: job.attempts, error: e.message });
-    } else {
-      count('posts_failed');
-      logLine('error', 'post.failed', `post failed: ${e.message}`, { tenant: ctx.id, jobId: job.id, productId: product.id, kind: e.kind, attempts: job.attempts, error: e.message });
-    }
     return state === 'pending' ? { kind: 'retry', jobId: job.id, error: e.message } : { kind: 'failed', jobId: job.id, error: e.message };
   }
 }

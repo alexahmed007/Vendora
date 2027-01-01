@@ -1,5 +1,4 @@
 import { gatherReport } from './reports.js';
-import { logLine } from './log.js';
 import type { SessionManager } from './sessionManager.js';
 import { TenantContext } from './tenantContext.js';
 import { listTenants, planEnded, type TenantRecord } from '../store/tenants.js';
@@ -34,7 +33,7 @@ export async function gatherPlatformStats(sessions: Pick<SessionManager, 'list'>
       const [today, week] = [await gatherReport(ctx, 'today', now), await gatherReport(ctx, 'week', now)];
       per.push({ id: t.id, label: t.label || t.id, status: t.status, running: live.has(t.id), postsToday: today.posts, postsWeek: week.posts, aiRepliesWeek: week.aiReplies, ordersWeek: week.orders.created, leadsWeek: week.newLeads });
     } catch (err) {
-      logLine('error', 'stats', `${t.id}: ${(err as Error).message}`, { tenant: t.id, error: (err as Error).message });       // one unreadable customer must not blank the screen
+      console.error(`[stats] ${t.id}: ${(err as Error).message}`);       // one unreadable customer must not blank the screen
     }
   }
   const sum = (f: (c: CustomerStat) => number) => per.reduce((n, c) => n + f(c), 0);

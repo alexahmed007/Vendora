@@ -1,7 +1,6 @@
-import { applyTemplate } from '../lib/captionTemplate.js';
 import { cleanCaption } from '../lib/captionCleaner.js';
 import { pickPrimary, parsePrices } from '../lib/priceParser.js';
-import { DEFAULT_RULES, formatMoney, resalePrice, symbolFor } from '../lib/pricingEngine.js';
+import { DEFAULT_RULES, resalePrice, symbolFor } from '../lib/pricingEngine.js';
 /** A vendor's own markup beats the price bands; the bands beat the flat default. */
 export function rulesFor(settings, vendor) {
     const vendorOverride = vendor?.markupPercent ?? null;
@@ -16,7 +15,7 @@ export function rulesFor(settings, vendor) {
  * Preview / final text for a product under the reseller's CURRENT settings, so changing markup or
  * contact line later changes every item that hasn't been posted yet.
  */
-export function renderProduct(p, settings, vendor, opts = {}) {
+export function renderProduct(p, settings, vendor) {
     const rules = rulesFor(settings, vendor);
     const primary = pickPrimary(parsePrices(p.rawCaption));
     const price = (cost, m) => {
@@ -32,15 +31,10 @@ export function renderProduct(p, settings, vendor, opts = {}) {
         resale: price,
         stripPhrases: vendor?.stripPhrases,
     });
-    const sellPrice = cleaned.primary ? price(cleaned.primary.value, cleaned.primary) : null;
-    // The reseller's own header/footer wrap the cleaned caption (not used where the text is only facts for the assistant).
-    const vars = { price: sellPrice === null ? '' : formatMoney(sellPrice, settings.currencySymbol), brand: settings.brandName, contact: settings.contactLine };
-    const header = opts.template === false ? '' : applyTemplate(settings.captionHeader, vars);
-    const footer = opts.template === false ? '' : applyTemplate(settings.captionFooter, vars);
     return {
-        caption: [header, cleaned.text, footer].filter(Boolean).join('\n\n'),
+        caption: cleaned.text,
         cost: cleaned.primary?.value ?? null,
-        price: sellPrice,
+        price: cleaned.primary ? price(cleaned.primary.value, cleaned.primary) : null,
         removed: cleaned.removed,
     };
 }

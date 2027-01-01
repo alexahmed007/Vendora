@@ -44,7 +44,9 @@ export default definePlugin({
       name: 'tick',
       everyMs: config.publishTickMs,
       run: async (ctx) => {
-        await runOnce(ctx, { sender });   // the publisher itself logs the outcome and counts it
+        const r = await runOnce(ctx, { sender });
+        if (r.kind === 'sent') ctx.log.info(`posted job ${r.jobId}`);
+        else if (r.kind === 'failed' || r.kind === 'retry') ctx.log.warn(`post ${r.kind}: ${r.error}`);
       },
     },
     {

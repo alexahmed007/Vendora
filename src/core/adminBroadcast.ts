@@ -3,7 +3,6 @@ import { nextGapMs } from '../lib/postingPolicy.js';
 import { listTenants, type TenantRecord } from '../store/tenants.js';
 import { messageCustomer, notifyAdmin, type SendResult } from './adminNotify.js';
 import { isControlTenant } from './billing.js';
-import { logLine } from './log.js';
 import type { SessionManager } from './sessionManager.js';
 
 /**
@@ -52,7 +51,7 @@ export async function startNotice(
         else { result.notSent.push(...audience.slice(i).map((x) => x.id)); break; }      // the control session went down: stop, don't pretend
       }
     } catch (err) {
-      logLine('error', 'notice', (err as Error).message, { error: (err as Error).message });
+      console.error(`[notice] ${(err as Error).message}`);
       result.notSent.push(...audience.filter((x) => ![...result.sent, ...result.failed].includes(x.id)).map((x) => x.id));
     } finally {
       running = false;
