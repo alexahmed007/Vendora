@@ -68,6 +68,30 @@ IDs are stable references used by the other handover files.
 - Tests: `scripts/smokeN.mjs`, plain Node asserts, fake sockets, strict waits, command cooldown sleeps, isolated tenant ids per scenario (shared `./data` within one script).
 - Response style observed in this project: the user reads on the Claude mobile app; short, outcome-first replies with detail in files worked best; he approves work with short messages ("Continue", "Alright let's go").
 
+## J. Stage 8d decisions (2026-12-22) — logo watermark & duplicate photos
+- **Native modules accepted by the user.** `sharp` (pinned exact, 0.35.6) is a real dependency. The Dockerfile keeps `npm ci --omit=optional` (so better-sqlite3/mysql2 stay out) and adds sharp's own platform packages (`@img/sharp-linux-x64`, `@img/sharp-libvips-linux-x64`) explicitly after `npm prune`. `doctor` fails if sharp cannot load.
+- **Watermark is applied at send time, in the sender, not baked into stored items.** It goes on photos only (groups and Status), never videos; a photo that cannot be decoded is posted unchanged. Look is fixed: bottom-right, 22% of width (36–300px), 3% margin.
+- **The logo lives in its own per-tenant table `assets`**, not in settings: it is prepared once (PNG, max 512×512), loaded only when a watermarked post is about to go out, and is deleted with the customer.
+- **Duplicate check compares the FIRST photo of each new post by a 64-bit dHash** (`PHASH_MAX_DISTANCE`, default 8), behind the shared one-image-at-a-time gate. Same vendor + same picture = re-post; **different vendor + same picture = new item flagged `duplicateOf`, left for the reseller, never auto-approved**. Ignored items are not matched. A failed download or decode never blocks ingest.
+- **A new table goes in `TENANT_NAMESPACES`** (`phash_index` and `assets` were added; smoke12 proves nothing was left out).
+- **New menu options are appended** (Settings → Logo watermark is option 16), so old numbers do not move. The photo prompt (`askImage`) accepts an image message or a swipe-reply and `cancel` stops, like `askText`.
+
+## K. Stage 9 decisions (2026-12-26) — memory profiling + observability
+- **Profiling uses real Baileys sockets, not a simulation**: `scripts/profileMemory.mjs` opens unlinked sockets (stop at QR) with the same options as `SessionManager`, in a fresh child process per session count, plus one warmed `TenantContext` each. Because unlinked sockets are a floor, the result is reported as "about 14MB per unlinked session; linked/busy sessions can use more" and the user is told to confirm on the host with `/health` and `/metrics`. No factory/simulation hook was added to production code for this.
+- **`LOG_FORMAT=json` is opt-in; text stays the default** so existing logs, docs and tests keep their `[tag] message` look. `LOG_LEVEL` stays the Baileys pino level only.
+- **Warnings/errors feed one bounded Problems ring (last 50) in memory**, exposed in the admin's WhatsApp screen (last 8) but NOT in `/metrics` (its message text could contain a phone number). `/metrics` shows counts only, has no login like `/health`, and offers JSON by default plus `?format=prom`.
+- **The Problems admin option is appended last (option 8)** so existing admin menu numbers do not move. The problems counts use the same `n()` pluralisation as the rest of the bot.
+- **`scripts/profileMemory.mjs` is excluded from `npm test`** (it opens real network sockets and takes ~25s); `smoke17` checks the wiring, the log/metrics code, `/metrics` from a child process, and the Problems screen.
+
+## L. Stage 9 CI decision (2026-12-26) — REVERTED
+> Reverted 2026-12-26 at the user's request: `.github/workflows/ci.yml` was deleted and CI is no longer used. `npm test` and `npm run typecheck` run locally. Notes below stay as history.
+- **GitHub Actions, one workflow, push only:** `.github/workflows/ci.yml` runs on every push (the user's words: "on every push"). No `pull_request` trigger, no deploy, no secrets, no database. `permissions: contents: read`; older runs of the same ref are cancelled (`concurrency`).
+- **Node version comes from `.node-version` (22)** through `actions/setup-node`, so CI matches the Docker image and the host instead of a number written twice. npm cache is on (`cache: npm`).
+- **Plain `npm ci` (NOT `--omit=optional`)** because sharp's linux-x64 build is an optional package and smoke7/smoke16 need it; the test environment is ubuntu x64 glibc like the Docker image, so the lockfile installs the right binary. The optional SQLite/MySQL drivers are installed too but never used; npm ignores a failure in an optional dependency.
+- **Two steps: `npm run typecheck`, then `npm test`.** `npm test` already builds TypeScript first, so no separate build step is needed. The memory profiler stays out of CI (real WhatsApp sockets, network).
+- **No new tests for the workflow itself** (a YAML file cannot be exercised by the fake-socket suites); verification is running the same commands locally in a clean copy with `npm ci`. Honest status: not yet seen on github.com (KI-49). Version stays 0.7.0 for the workflow itself.
+- **One test made clock-independent while verifying CI:** `smoke13` section E used the real clock for a job's `notBefore` and a fake `now` before it, so it failed whenever the real local time was 12:00–18:00. The test now picks an 18:00 at least 8 hours ahead; the fake clock (12:00 local) is then always later than the real clock and still outside quiet hours. Production code was right and was not changed.
+
 ## G. Features explicitly approved vs not approved
 - Approved/requested: everything in D-01..D-10, D-25..D-26, Stage 6 ("go to stage 6") including price bands, the deploy kit + pilot, the group picker, the numbered menu swap, admin bootstrap from ADMIN_NUMBER, extension behavior.
 - Suggested by the assistant but NOT yet explicitly approved (treat as proposals): the stage numbering for 7/8, auto-approve for trusted vendors, importing items from vendors' statuses/DMs, logo watermark, perceptual-hash dedupe, renewal reminders, billing tooling, optional web dashboard, per-tenant plugin enable flags, marginal ("tax-bracket") price-band mode.
@@ -83,6 +107,15 @@ IDs are stable references used by the other handover files.
 - **Free Render instances are not for customers** (they spin down after 15 idle minutes). The docs say so plainly.
 - **Deleting a customer is ordered so it can be interrupted and re-run**: pause → remove session (device signed out) → purge → purge again → delete the record last. Every per-tenant table must be listed in `TENANT_NAMESPACES` (core/purge.ts); the test scans the source so the list cannot go stale. Add a table → add it there.
 - **Delete needs a deliberate confirmation**: the exact word `DELETE` (command) or the customer's exact id (menu). Payments are kept (the admin's accounts); say so to the customer.
+
+## J. Stage 9 part 2 decisions (2026-12-26): external metrics + web dashboard
+- **The user approved the web dashboard** (2026-12-26, "Let's do 4 & 5 first"). Earlier notes called it "not approved"; that is superseded.
+- **Worker sharding is parked by the user** (2026-12-26) until hosting with several always-on instances and enough RAM per instance exists. Render Free and Botkeep Free give one server slot per account (Botkeep Free is 512MB total).
+- **Dashboard login uses WhatsApp, not passwords** [ASSISTANT]: `.web` sends a one-time code in the owner's own chat; codes and tokens are stored as SHA-256 hashes. No password reset flow, no email, no extra cloud service.
+- **Dashboard v1 is read-only** [ASSISTANT]: overview, items, orders, plus admin tenants/problems. Actions (approve, mark paid, edit settings) stay in WhatsApp until the user asks for them.
+- **No customer phone numbers on the web API** [ASSISTANT]: owner and admin views show names/ids only. Admin rights follow the account (`isControlTenant`), not only the old token flag.
+- **`/metrics` is optionally protected, `/health` is not** [ASSISTANT]: `METRICS_TOKEN` guards `/metrics`; `/health` stays open because host health checks cannot send a header.
+- **External monitoring is documentation + bot-side extras only** [ASSISTANT]: no monitoring service was in the catalog and none was connected; `docs/MONITORING.md` is a guide.
 
 ## I. Stage 8 decisions (2026-12-22)
 - **Auto-approve never posts an unsure price and never bypasses posting limits**: it only queues. A long waiting line (`autoApproveMaxPending`) stops it, so a dump from one vendor cannot go stale. Re-posts are not re-approved.

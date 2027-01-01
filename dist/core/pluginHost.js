@@ -1,5 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { config } from '../config.js';
+import { logLine } from './log.js';
+import { count } from './metrics.js';
 import { attachRouter } from './router.js';
 import { TtlCache } from './ttlCache.js';
 /**
@@ -42,11 +44,11 @@ export class PluginHost {
             const mod = await import(new URL(file, dir).href);
             const plugin = (mod.default ?? mod.plugin);
             if (!plugin?.name) {
-                console.warn(`[plugins] ${file} has no default-exported plugin, skipped`);
+                logLine('warn', 'plugins', `${file} has no default-exported plugin, skipped`, { file });
                 continue;
             }
             this.register(plugin);
-            console.log(`[plugins] loaded ${plugin.name}`);
+            logLine('info', 'plugins', `loaded ${plugin.name}`, { plugin: plugin.name });
         }
     }
     /** Commands this sender could run, for .help. */
@@ -70,7 +72,7 @@ export class PluginHost {
                 plugin.onSocket?.(ctx, sock);
             }
             catch (e) {
-                ctx.log.error(`${plugin.name}.onSocket: ${e.message}`);
+                logLine('error', 'plugin.error', `${plugin.name}.onSocket: ${e.message}`, { tenant: ctx.id, plugin: plugin.name, error: e.message });
             }
         }
         this.startTenant(ctx);
@@ -82,10 +84,10 @@ export class PluginHost {
         this.tenants.set(ctx.id, runtime);
         for (const plugin of this.plugins) {
             try {
-                void Promise.resolve(plugin.onTenantStart?.(ctx)).catch((e) => ctx.log.error(`${plugin.name}.onTenantStart: ${e?.message ?? e}`));
+                void Promise.resolve(plugin.onTenantStart?.(ctx)).catch((e) => logLine('error', 'plugin.error', `${plugin.name}.onTenantStart: ${e?.message ?? e}`, { tenant: ctx.id, plugin: plugin.name, error: e?.message ?? String(e) }));
             }
             catch (e) {
-                ctx.log.error(`${plugin.name}.onTenantStart: ${e.message}`);
+                logLine('error', 'plugin.error', `${plugin.name}.onTenantStart: ${e.message}`, { tenant: ctx.id, plugin: plugin.name, error: e.message });
             }
             for (const schedule of plugin.schedules ?? []) {
                 let running = false; // overlap guard: a slow run never stacks on itself
@@ -99,7 +101,7 @@ export class PluginHost {
                         await schedule.run(ctx);
                     }
                     catch (e) {
-                        ctx.log.error(`${plugin.name}/${schedule.name}: ${e.message}`);
+                        logLine('error', 'plugin.schedule_error', `${plugin.name}/${schedule.name}: ${e.message}`, { tenant: ctx.id, plugin: plugin.name, schedule: schedule.name, error: e.message });
                     }
                     finally {
                         running = false;
@@ -131,7 +133,7 @@ export class PluginHost {
                 plugin.onTenantStop?.(ctx);
             }
             catch (e) {
-                ctx.log.error(`${plugin.name}.onTenantStop: ${e.message}`);
+                logLine('error', 'plugin.error', `${plugin.name}.onTenantStop: ${e.message}`, { tenant: ctx.id, plugin: plugin.name, error: e.message });
             }
         }
     }
@@ -150,7 +152,7 @@ export class PluginHost {
                     return;
             }
             catch (e) {
-                m.ctx.log.error(`${plugin.name}.onMessage: ${e.message}`);
+                logLine('error', 'plugin.error', `${plugin.name}.onMessage: ${e.message}`, { tenant: m.ctx.id, plugin: plugin.name, error: e.message });
             }
         }
     }
@@ -182,12 +184,13 @@ export class PluginHost {
         if (until && until > now)
             return;
         this.cooldowns.set(key, now + (command.cooldownMs ?? config.commandCooldownMs));
+        count('commands');
         const exec = async () => {
             try {
                 await command.run({ ...m, args, prefix: config.prefix, commandName: name });
             }
             catch (e) {
-                m.ctx.log.error(`command ${command.name}: ${e.stack ?? e}`);
+                logLine('error', 'command.error', `command ${command.name}: ${e.stack ?? e}`, { tenant: m.ctx.id, command: command.name, error: e.message });
                 // Only the owner sees error text; customers never get internals.
                 if (m.isOwner)
                     await m.reply(`⚠️ ${command.name} failed: ${e.message}`).catch(() => undefined);

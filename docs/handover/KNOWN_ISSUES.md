@@ -1,13 +1,30 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.5.0)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-26, v0.8.0)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
+
+**New in 0.8.0 (Stage 9 items 4 & 5: external metrics, web dashboard):**
+- **KI-50** The web dashboard (`/dashboard`) has only been tested at the HTTP/HTML/API level (`smoke18`), not viewed in a real browser. The `.web` login from a real phone, the page layout on a phone, and `/dashboard` behind the host's proxy are unverified. It is read-only v1: no approve/mark-paid/settings actions. Login tries are rate-limited in memory (10 per 10 minutes per address), so a restart resets the counter. Login codes and tokens live in the `core` database tables, so a 12-hour login survives a restart.
+- **KI-51** External monitoring: no service was connected from this workspace (none in the catalog). `docs/MONITORING.md` is a guide; its scrape config and alert rules have not been run against a live Prometheus-compatible service. `/metrics` is protected only when `METRICS_TOKEN` is set; without it anyone with the URL can read counters and customer ids (`reseller_tenant_online`). `/health` stays open by design.
+
+**New in 0.7.0 (Stage 9: memory profile, metrics, structured logs):**
+- **KI-45** Memory numbers come from `scripts/profileMemory.mjs` with **unlinked** real Baileys sockets on the sandbox (Node 24): base ~186MB (profiler; full bot ~246MB), ~14MB per session. **First real-host reading** (user's host, 2026-12-26, `/metrics`): RSS 174.4MB (heap used 52.5MB) with 2 linked sessions running and online of `MAX_SESSIONS=4`, under the 380MB soft limit (hard limit 500MB on this host); 0 errors and 0 warnings after 648s uptime (41 messages received, 41 handled). This is lower than the doctor estimate (`200 + 30*4 = 320MB`), which stays a rough guard, not a measurement. Linked, busy sessions (Signal key cache, traffic) and photo decoding can use more: re-check `/health` `rssMb` and `/metrics` when all 4 sessions are busy and after a full day, and tune `MAX_SESSIONS` there.
+- **KI-46** Metrics counters and the Problems list are in memory only and reset on every restart. `/metrics` is unauthenticated like `/health`; it shows aggregate counters, counts and gauges only (no phone numbers, no message text). Problem messages are shown only in the admin's WhatsApp screen.
+- **KI-47** JSON logs apply only when `LOG_FORMAT=json`; the default stays `[tag] message` text. `LOG_LEVEL` still controls only the Baileys pino logger. A few CLI outputs (doctor, cli) stay plain text by design. Event names are not a stable public schema yet.
+- **KI-48** The Problems list keeps the last 50 warnings/errors (8 on screen, messages truncated to 80 chars). Routine warnings (reconnects, skipped photo fingerprints, blocked AI replies, retried posts) will fill it; a high count is not by itself a fault.
+- **KI-49** CLOSED 2026-12-26: the CI workflow (`.github/workflows/ci.yml`) was removed at the user's request. There is no CI now; run `npm test` locally. The suites are timing-sensitive (cooldown sleeps) and share `./data` within a script; the one clock-dependent test found while CI existed (smoke13 section E) stays fixed.
+
+**New in 0.6.0 (Stage 8d: logo watermark, duplicate photos):**
+- **KI-41** Duplicate detection is a heuristic: an 8-bit (of 64) difference-hash distance, comparing only the FIRST photo of each item. Re-compressed/resized copies of a clean product photo came out 6 bits apart in tests, while different made-up photos were far apart; real vendor photos (watermarks, collages, screenshots of the same product from different angles, heavy overlays) have NOT been tested. If it misses look-alikes, raise `PHASH_MAX_DISTANCE`; if unrelated products get flagged, lower it. Items created before v0.6.0 have no fingerprint and cannot be matched against.
+- **KI-42** The watermark is fixed in look: bottom-right, 22% of the photo width (36–300px), 3% margin, full logo opacity, no position/opacity setting. Videos, and items already queued before the logo was saved, are unchanged (the logo is applied at send time, so queued photos do get it if the watermark is on when they are sent). Photos from real phones with EXIF rotation, and WebP/HEIC sources, are unverified on real posts.
+- **KI-43** Every NEW vendor post's first photo is now downloaded at intake to read its fingerprint (previously photos were only downloaded at posting time). It is one image at a time across all tenants, capped by `MAX_IMAGE_MB`, and bytes are still not stored; a failed download only means "no fingerprint". On a 512 MB host, a huge photo being decoded for intake or watermarking adds a short memory spike (sharp/libvips is native memory, so `MEM_*_MB` from `process.memoryUsage()`/RSS includes it but the heap limit does not cap it). Watch `/health` `rssMb` while posting at first.
+- **KI-44** **KI-40 resolved in 0.6.0**: native modules accepted by the user; sharp is a real dependency (pinned 0.35.6) and the Dockerfile adds its linux-x64 build explicitly. The Docker image was still not built with Docker here; the install sequence was simulated and sharp loads.
 
 **New in 0.5.0 (Stage 8):**
 - **KI-36** "Scheduled posting time" was vague in the roadmap; built as "post this item / batch from a chosen hour" (once). There is no recurring "every day at 6pm" schedule. Confirm with the user if that is what they meant.
 - **KI-37** Status/DM intake (8c) is built on assumed WhatsApp message shapes and has never seen a real Status or vendor DM. Known limits: only senders whose phone number WhatsApp reveals can be matched (@lid-only senders are ignored); WhatsApp only delivers a Status someone shared with you; a Status's media may stop being downloadable after about 24 hours, so approve those items the same day. A vendor's DMs are consumed (never answered by the assistant) even when that vendor is paused.
 - **KI-38** Auto-approve counts "medium" price confidence as sure (same rule as bulk approve). If that is too loose, require "high" in `maybeAutoApprove` (core/autoApprove.ts uses `needsReview`).
 - **KI-39** Caption header/footer are per shop, not per vendor. Multi-item orders: the second item must be named clearly (an ambiguous name asks again, then returns to the summary); up to 5 different items.
-- **KI-40** Parked: logo watermark and image-duplicate detection (native image libraries vs the no-native-modules rule): needs a decision.
+- **KI-40** ✅ RESOLVED in 0.6.0 (sharp added; see KI-41..44 at the top). Original: parked: logo watermark and image-duplicate detection (native image libraries vs the no-native-modules rule): needs a decision.
 
 **New in 0.4.0 (Stage 7):**
 - **KI-28** ✅ RESOLVED in 0.4.1 (`.admin delete`, core/deleteCustomer.ts, core/purge.ts). Payments are kept; backups and AI-provider logs are outside its reach. Original problem: no way to delete a customer's data.
@@ -68,17 +85,17 @@ Everything below was tested only with simulated messages unless stated.
 5. ⚠️ Group-reply detection (customer quoting a bot post) and status-reply detection (`contextInfo.remoteJid === 'status@broadcast'`).
 6. ⚠️ AI: real model output quality, default model names (now `openai/gpt-oss-120b`, `gemini-flash-latest` / `gemini-3.8-flash`; the old `llama-3.3-70b-versatile` and `gemini-2.5-flash` are retired) existence, latency, Pidgin handling, guard false positives.
 7. ⚠️ `groupFetchAllParticipating` fields (`announce`, participants' `admin`, LID/phoneNumber) on real accounts; memory spike for accounts in many large groups.
-8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory per online session (estimates: ~150 MB base + ~70 MB/session; unmeasured), single-instance rolling deploy behavior.
+8. ⚠️ Docker image (never built), Render deployment specifics (docs assume Koyeb), memory with all sessions busy (Stage 9 measured ~14MB per unlinked socket plus ~186–246MB base on the sandbox; real host reading 174.4MB RSS with 2 linked sessions online of 4, 0 errors/warnings, under the 380MB soft limit), single-instance rolling deploy behavior.
 9. ⚠️ Broadcast delivery and opt-in flows; order conversation with real customers.
 10. ⚠️ The pilot has no recorded results.
 
 ## 4. Technical debt
-- No CI; tests are timing-sensitive (cooldown sleeps) and share `./data` within a script.
+- No CI workflow since 2026-12-26 (removed at the user's request; KI-49 closed). Run `npm run typecheck` and `npm test` locally. Tests are timing-sensitive (cooldown sleeps) and share `./data` within a script.
 - Menu numbering is hard-coded in tests.
 - No data-migration mechanism (settings merge with defaults; Product fields optional).
 - Single process, single instance only; no sharding design beyond "a tenant must live on exactly one worker" (and `mutate` locks are in-process only).
 - File-store adapter is dev-only; Mongo/Postgres only in production.
-- Observability: console logs only; no metrics/alerts besides owner/admin WhatsApp notices and `/health`.
+- Observability: `/health` + `/metrics` (JSON/Prometheus text), in-process counters, admin Problems screen and optional JSON logs (`LOG_FORMAT=json`); no external metrics/log service yet.
 - No per-tenant plugin enable flags; no per-tenant command prefix.
 - Hot reload not supported (ESM cache).
 - `docs/DEPLOY.md` is Koyeb-specific.

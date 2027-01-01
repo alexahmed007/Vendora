@@ -138,7 +138,10 @@ const mkProduct = async (ctx, over = {}) => { const id = newProductId(); const p
 {
   const S = await shop(); const ctx = S.ctx; await addTarget(ctx, 'buyers@g.us', 'Lagos Buyers');
   const a = await mkProduct(ctx), b = await mkProduct(ctx);
-  const at = sched.nextLocalHour(Date.now(), config.timeZone, 18);
+  // 18:00 local at least 8 hours ahead. The jobs get notBefore = the REAL clock, so the fake clock used below
+  // (6 hours before `at`, i.e. 12:00 local, never quiet hours) must be later than the real clock or the
+  // unscheduled item is not due yet. A plain "next 18:00" failed whenever tests ran between 12:00 and 18:00 local.
+  const at = sched.nextLocalHour(Date.now() + 8 * HOUR, config.timeZone, 18);
   await approveItems(ctx, [a.id], { notBefore: at }); await approveItems(ctx, [b.id]);
   const jobs = Object.fromEntries((await listJobs(ctx)).map((j) => [j.productId, j])); assert.equal(jobs[a.id].notBefore, at); assert.ok(jobs[b.id].notBefore <= Date.now());
   const sent = []; const sender = { sendGroup: async (c, jid, p) => { sent.push([jid, p.caption]); return [`G${sent.length}`]; }, sendStatus: async () => [] };

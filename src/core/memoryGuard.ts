@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { logLine } from './log.js';
 
 interface GuardHooks {
   /** Called when RSS crosses the soft limit (true) or falls back under it (false). */
@@ -26,7 +27,7 @@ export function startMemoryGuard(hooks: GuardHooks): () => void {
 
     if (used >= config.memHardMb && !critical) {
       critical = true;
-      console.error(`[memory] ${used}MB >= hard limit ${config.memHardMb}MB, shutting down gracefully`);
+      logLine('error', 'memory', `${used}MB >= hard limit ${config.memHardMb}MB, shutting down gracefully`, { rssMb: used, limitMb: config.memHardMb });
       void hooks.onCritical();
       return;
     }
@@ -34,7 +35,7 @@ export function startMemoryGuard(hooks: GuardHooks): () => void {
     const nowPressure = used >= config.memSoftMb;
     if (nowPressure !== pressure) {
       pressure = nowPressure;
-      console.warn(`[memory] ${used}MB, ${pressure ? 'above' : 'back under'} soft limit ${config.memSoftMb}MB`);
+      logLine('warn', 'memory', `${used}MB, ${pressure ? 'above' : 'back under'} soft limit ${config.memSoftMb}MB`, { rssMb: used, limitMb: config.memSoftMb });
       hooks.onPressure(pressure);
     }
     if (pressure) (globalThis as { gc?: () => void }).gc?.();

@@ -1,6 +1,8 @@
+import { hammingDistance } from '../lib/perceptualHash.js';
 const catalog = (ctx) => ctx.store('catalog');
 const mediaIndex = (ctx) => ctx.store('media_index');
 const msgIndex = (ctx) => ctx.store('msg_index');
+const phashIndex = (ctx) => ctx.store('phash_index');
 export const newProductId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export async function saveProduct(ctx, p) {
     p.updatedAt = Date.now();
@@ -24,6 +26,7 @@ export async function indexProduct(ctx, p) {
     await Promise.all([
         ...p.hashes.filter(Boolean).map((h) => mediaIndex(ctx).set(h, p.id)),
         ...p.sourceMessageIds.map((m) => msgIndex(ctx).set(m, p.id)),
+        ...(p.phash ? [phashIndex(ctx).set(p.id, { hash: p.phash })] : []),
     ]);
 }
 /** The id of an existing product that shares any media fingerprint, if there is one. */
@@ -38,6 +41,25 @@ export async function findByHashes(ctx, hashes) {
 export async function findByMessage(ctx, messageId) {
     return (await msgIndex(ctx).get(messageId)) ?? null;
 }
+/**
+ * The existing item whose PHOTO looks the most like this fingerprint, when it is within maxDistance bits.
+ * Ignored items are skipped. Returns the product id and how far apart the pictures are (0 = identical).
+ */
+export async function findSimilarPhoto(ctx, hash, maxDistance) {
+    const all = (await phashIndex(ctx).getAll());
+    let best = null;
+    for (const [id, rec] of Object.entries(all)) {
+        if (!rec?.hash)
+            continue;
+        const distance = hammingDistance(hash, rec.hash);
+        if (distance <= maxDistance && (!best || distance < best.distance))
+            best = { id, distance };
+    }
+    if (!best)
+        return null;
+    const product = await getProduct(ctx, best.id);
+    return product && product.status !== 'ignored' ? best : null;
+}
 /** Keep the catalog bounded: drop old items and anything beyond the newest `maxItems`. Returns how many were removed. */
 export async function pruneCatalog(ctx, maxAgeMs, maxItems) {
     const all = Object.values(await catalog(ctx).getAll()).sort((a, b) => b.createdAt - a.createdAt);
@@ -48,6 +70,7 @@ export async function pruneCatalog(ctx, maxAgeMs, maxItems) {
         await Promise.all([
             ...p.hashes.filter(Boolean).map((h) => mediaIndex(ctx).del(h)),
             ...p.sourceMessageIds.map((m) => msgIndex(ctx).del(m)),
+            phashIndex(ctx).del(p.id),
         ]);
     }
     return doomed.length;

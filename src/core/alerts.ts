@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { logLine } from './log.js';
+import { count } from './metrics.js';
 
 /**
  * Platform-level happenings that are not tied to one customer's data (e.g. "this number was rate-limited").
@@ -22,7 +24,8 @@ export class AdminAlerts {
 
   /** Send `text` unless this `key` already went out within the cooldown. Returns true when it was delivered. */
   async raise(key: string, text: string): Promise<boolean> {
-    console.warn(`[alert] ${text.replace(/\n/g, ' ')}`);
+    count('alerts');
+    logLine('warn', 'alert', text.replace(/\n/g, ' '));
     const now = this.clock();
     const prev = this.last.get(key);
     if (prev !== undefined && now - prev < this.cooldownMs) return false;

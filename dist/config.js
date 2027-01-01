@@ -11,9 +11,11 @@ const num = (value, fallback) => {
  */
 export const config = {
     port: num(process.env.PORT, 8000),
-    prefix: process.env.PREFIX || '.',
+    prefix: process.env.PREFIX || '&',
     timeZone: process.env.TIMEZONE || 'Africa/Lagos',
     logLevel: process.env.LOG_LEVEL || 'silent',
+    /** 'text' keeps the plain `[tag] message` lines; 'json' writes one JSON object per line (LOG_FORMAT=json). */
+    logFormat: (process.env.LOG_FORMAT || 'text').toLowerCase() === 'json' ? 'json' : 'text',
     // The platform admin: the number of the control tenant (yours). Only that tenant's owner
     // can run .admin commands, and pairing codes for new customers are sent to this chat.
     adminNumber: (process.env.ADMIN_NUMBER || '').replace(/\D/g, ''),
@@ -40,6 +42,9 @@ export const config = {
     aiGroupPer10Min: num(process.env.AI_GROUP_PER_10_MIN, 6),
     aiMaxMessageAgeMin: num(process.env.AI_MAX_MESSAGE_AGE_MIN, 30),
     aiSettingsCacheMs: num(process.env.AI_SETTINGS_CACHE_MS, 5_000),
+    // Duplicate photos: how far apart (bits of a 64-bit picture fingerprint) two photos may be and still count as
+    // "the same photo" (re-compressed / re-uploaded). 0 = only exact, 64 = anything matches.
+    phashMaxDistance: num(process.env.PHASH_MAX_DISTANCE, 8),
     // Broadcast pacing (seconds between two messages)
     broadcastGapMinSec: num(process.env.BROADCAST_GAP_MIN_SEC, 30),
     broadcastGapMaxSec: num(process.env.BROADCAST_GAP_MAX_SEC, 90),
@@ -63,6 +68,13 @@ export const config = {
     sessionStartStaggerMs: num(process.env.SESSION_START_STAGGER_MS, 4000),
     memSoftMb: num(process.env.MEM_SOFT_MB, 380),
     memHardMb: num(process.env.MEM_HARD_MB, 460),
+    // Stage 9: monitoring and the web dashboard
+    /** When set, /metrics needs `Authorization: Bearer <token>` or `?token=<token>`. /health stays open for the host. */
+    metricsToken: process.env.METRICS_TOKEN || '',
+    /** The public address of this bot (e.g. https://mybot.onrender.com) for the .web login message. No trailing slash. */
+    publicUrl: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+    /** The web dashboard at /dashboard (login with a code from .web). WEB_DASHBOARD=off turns the page and its API off. */
+    webDashboard: (process.env.WEB_DASHBOARD || 'on').toLowerCase() !== 'off',
     // Presence: the bot must never mark itself "online", or the owner's phone stops
     // receiving push notifications. Escape hatch for plugins that truly need it.
     allowOnlinePresence: process.env.ALLOW_ONLINE_PRESENCE === 'true',

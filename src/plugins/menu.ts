@@ -1,4 +1,5 @@
 import { approveItems } from '../core/approve.js';
+import { getLogo, removeLogo, saveLogo } from '../core/branding.js';
 import { config } from '../config.js';
 import { countByStatus, getProduct, listProducts, saveProduct } from '../core/catalog.js';
 import { queueSummary } from '../core/publisher.js';
@@ -10,7 +11,7 @@ import { applyTemplate, validateTemplate } from '../lib/captionTemplate.js';
 import { inQuietHours } from '../lib/postingPolicy.js';
 import { formatMoney } from '../lib/pricingEngine.js';
 import { nextLocalHour, whenText } from '../lib/schedule.js';
-import { appCtxFrom, askNumber, askText, askValue, back, go, replace, runApp, stay, type ScreenMap } from '../ui/appUi.js';
+import { appCtxFrom, askImage, askNumber, askText, askValue, back, go, replace, runApp, stay, type ScreenMap } from '../ui/appUi.js';
 import { aiScreens } from '../ui/aiScreens.js';
 import { groupScreens } from '../ui/groupPicker.js';
 import { listLeads } from '../core/leads.js';
@@ -78,7 +79,8 @@ const screens: ScreenMap = {
       for (const p of all.slice(page * PAGE, page * PAGE + PAGE)) {
         const r = renderProduct(p, settings, await getVendor(ctx, p.vendorChatId));
         const label = r.cost !== null && r.price !== null ? `${formatMoney(r.cost, settings.currencySymbol)} → ${formatMoney(r.price, settings.currencySymbol)}` : '⚠️ no price found';
-        options.push({ label: `${label} · ${cut(p.vendorName, 18)}`, value: `p:${p.id}`, description: p.needsReview && r.price !== null ? '⚠️ check the price' : `${p.media.length} photo/video${p.media.length === 1 ? '' : 's'}` });
+        const notes = [p.duplicateOf ? '⚠️ same photo as another item' : '', p.needsReview && r.price !== null ? '⚠️ check the price' : `${p.media.length} photo/video${p.media.length === 1 ? '' : 's'}`].filter(Boolean);
+        options.push({ label: `${p.duplicateOf ? '⚠️ ' : ''}${label} · ${cut(p.vendorName, 18)}`, value: `p:${p.id}`, description: notes.join(' · ') });
       }
       if (page > 0) options.push({ label: '⬅️ Previous page', value: `page:${page - 1}`, description: '' });
       if (page < pages - 1) options.push({ label: '➡️ Next page', value: `page:${page + 1}`, description: '' });
@@ -103,6 +105,7 @@ const screens: ScreenMap = {
       if (!p) return { title: 'Item', text: 'This item is gone.', options: [] };
       const settings = await getSettings(ctx);
       const r = renderProduct(p, settings, await getVendor(ctx, p.vendorChatId));
+      const dup = p.duplicateOf ? await getProduct(ctx, p.duplicateOf) : null;
       const sym = settings.currencySymbol;
       const photos = p.media.filter((m) => m.type === 'image').length;
       const videos = p.media.length - photos;
@@ -118,7 +121,10 @@ const screens: ScreenMap = {
         text: [
           `📷 ${photos} photo${photos === 1 ? '' : 's'}${videos ? ` · 🎥 ${videos} video${videos === 1 ? '' : 's'}` : ''}${p.reposts ? ` · re-posted ${p.reposts}×` : ''}`,
           r.cost !== null && r.price !== null ? `Cost ${formatMoney(r.cost, sym)} → you sell at ${formatMoney(r.price, sym)}${p.manualPrice !== null ? ' (your price)' : ''}` : '⚠️ No price found in this post. Set your own price.',
-          p.needsReview && r.price !== null ? '⚠️ I wasn’t sure about this price, please check it.' : '',
+          [
+            p.needsReview && r.price !== null ? '⚠️ I wasn’t sure about this price, please check it.' : '',
+            dup ? `⚠️ This photo looks the same as an item from *${dup.vendorName}* (${dup.status}). Approve it only if you mean to sell the same product again.` : '',
+          ].filter(Boolean).join('\n'),
           '',
           '*What your customers will see:*',
           cut(r.caption || '(no caption)', 700),
@@ -288,6 +294,7 @@ const screens: ScreenMap = {
   settings: {
     async view({ ctx }) {
       const s = await getSettings(ctx);
+      const logo = await getLogo(ctx);
       return {
         title: 'Settings',
         text: [
@@ -314,6 +321,7 @@ const screens: ScreenMap = {
           { label: '📝 Caption footer', value: 'footer', description: s.captionFooter ? cut(s.captionFooter.replace(/\n/g, ' / '), 40) : 'A line below every post' },
           { label: `📲 Status & DM vendors: ${s.intakeStatusDm ? 'ON' : 'OFF'}`, value: 'intake', description: s.intakeStatusDm ? 'Reading vendors you added by number' : 'Also read vendors’ Status and direct messages' },
           { label: '🤖 Auto-approve limit', value: 'autolimit', description: `${s.autoApproveMaxPending} items waiting at most` },
+          { label: `🖼️ Logo watermark: ${s.watermarkEnabled && logo ? 'ON' : 'OFF'}`, value: 'watermark', description: logo ? `Your logo (${logo.width}×${logo.height}) on every photo you post` : 'Put your logo on every photo you post' },
         ],
       };
     },
@@ -397,11 +405,63 @@ const screens: ScreenMap = {
           await updateSettings(app.ctx, { autoApproveMaxPending: Math.round(v) });
           return stay(`✅ Auto-approve will keep at most ${Math.round(v)} items waiting.`);
         }
+        case 'watermark':
+          return go('watermark');
         case 'currency': {
           const v = await askText(app, 'Send the currency symbol (e.g. ₦ or $ or GH₵):', 4);
           if (v === null) return stay('Cancelled.');
           await updateSettings(app.ctx, { currencySymbol: v });
           return stay(`✅ Currency symbol: ${v}`);
+        }
+        default:
+          return stay();
+      }
+    },
+  },
+
+  // ── logo watermark ────────────────────────────────────────────────────────
+  watermark: {
+    async view({ ctx }) {
+      const s = await getSettings(ctx);
+      const logo = await getLogo(ctx);
+      return {
+        title: 'Logo watermark',
+        text: [
+          logo ? `Logo: ✅ saved (${logo.width}×${logo.height}, PNG)` : 'Logo: none saved yet.',
+          `Watermark on photos: ${s.watermarkEnabled && logo ? '✅ ON' : '⏸️ OFF'}`,
+          '',
+          'When it is ON, your logo is added to every PHOTO you post, in the bottom-right corner (about a fifth of the width). Videos are not changed. Send a PNG with a clear background for the best look; it is shrunk to fit 512×512.',
+        ].join('\n'),
+        options: [
+          { label: logo ? '📤 Change the logo photo' : '📤 Send the logo photo', value: 'logo' },
+          ...(logo ? [{ label: `🖼️ Watermark: ${s.watermarkEnabled ? 'ON' : 'OFF'}`, value: 'toggle', description: s.watermarkEnabled ? 'Tap to stop adding the logo' : 'Tap to add the logo to every photo' }] : []),
+          ...(logo ? [{ label: '🗑️ Remove the logo', value: 'remove' }] : []),
+        ],
+      };
+    },
+    async select(value, app) {
+      switch (value) {
+        case 'logo': {
+          const bytes = await askImage(app, 'Send your logo as a photo. A PNG with a clear background works best; it will be shrunk to fit 512×512.');
+          if (!bytes) return stay('Cancelled. Nothing was changed.');
+          try {
+            const logo = await saveLogo(app.ctx, bytes);
+            await updateSettings(app.ctx, { watermarkEnabled: true });
+            return stay(`✅ Logo saved (${logo.width}×${logo.height}) and the watermark is ON. It will be added to the bottom-right corner of every photo you post from now on.`);
+          } catch (err) {
+            return stay(`❌ ${(err as Error).message}. Send a normal photo (JPG or PNG) and try again.`);
+          }
+        }
+        case 'toggle': {
+          const s = await getSettings(app.ctx);
+          const on = !s.watermarkEnabled;
+          await updateSettings(app.ctx, { watermarkEnabled: on });
+          return stay(on ? '🖼️ Watermark ON: every photo you post gets your logo.' : '⏸️ Watermark OFF: photos go out untouched.');
+        }
+        case 'remove': {
+          const had = await removeLogo(app.ctx);
+          await updateSettings(app.ctx, { watermarkEnabled: false });
+          return stay(had ? '🗑️ Logo removed and the watermark is OFF.' : 'There was no logo saved.');
         }
         default:
           return stay();

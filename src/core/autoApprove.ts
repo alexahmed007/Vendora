@@ -7,11 +7,12 @@ import type { VendorSource } from './vendors.js';
 
 export type AutoApproveResult =
   | { approved: true }
-  | { approved: false; reason: 'vendor-not-trusted' | 'not-new' | 'unsure-price' | 'posting-off' | 'no-targets' | 'queue-full' };
+  | { approved: false; reason: 'vendor-not-trusted' | 'not-new' | 'possible-duplicate' | 'unsure-price' | 'posting-off' | 'no-targets' | 'queue-full' };
 
 /**
  * A trusted vendor's new item goes straight to the posting queue, but only when it is safe to:
  *  · the price was read with confidence (never an unsure or missing price),
+ *  · its photo does not look like an item already in the catalog (another vendor's copy waits for the reseller),
  *  · posting is switched on and there is somewhere to post,
  *  · the waiting line is not already long (a big dump from one vendor must not turn into stale posts days later).
  * Anything else stays under "new items" for the reseller, exactly as if auto-approve were off.
@@ -20,6 +21,7 @@ export type AutoApproveResult =
 export async function maybeAutoApprove(ctx: TenantContext, product: Product, vendor: VendorSource): Promise<AutoApproveResult> {
   if (!vendor.autoApprove) return { approved: false, reason: 'vendor-not-trusted' };
   if (product.status !== 'new') return { approved: false, reason: 'not-new' };
+  if (product.duplicateOf) return { approved: false, reason: 'possible-duplicate' };
   if (product.needsReview || product.cost === null || !(product.cost > 0)) return { approved: false, reason: 'unsure-price' };
 
   const settings = await getSettings(ctx);

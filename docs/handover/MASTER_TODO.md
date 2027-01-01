@@ -1,6 +1,6 @@
 # MASTER TODO (every outstanding item found in the conversation)
 
-> Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
+> Updated 2026-12-26 (v0.8.0, 179 checks): Stages 6, 7, 8, 8d and the Stage 9 items done so far (memory profiling, observability: metrics + structured logs + Problems screen, external metrics, web dashboard) are done. The CI workflow was removed 2026-12-26 at the user's request. Still proposed in Stage 9: Postgres verification, data export/retention (NDPR), i18n; worker sharding is parked. Stage 8d = logo watermark + duplicate photos (sharp accepted as a native dependency). The sections below are historical except the ticked lines in section 2. Earlier note — Updated 2026-12-07: Section 1 is finished (Stage 6 released as 0.3.0, 119 checks). Still open there: the price-band edge question (KI-07). Everything else below is unchanged and still open unless ticked. New: [ ] fix KI-17 (stale broadcast `sending` jobs) · [ ] Day-4 pilot checklist on a real phone.
 
 Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-dependent. Items marked "already in code" exist but are unverified.
 
@@ -15,7 +15,7 @@ Legend: [ ] open · [x] done · (U) needs the user's decision · (P) pilot-depen
 
 ## 2. Feature implementation tasks
 Stage 6 (already in code, needs tests/fixes): [ ] order conversation integration · [ ] orders dashboard · [ ] manual order flow · [ ] stock UI + reservation · [ ] reports + summary · [ ] broadcast list + sender · [ ] settings additions · [ ] price-band screen.
-Later (proposed, see roadmap): [ ] renewal reminders · [ ] billing/payment records · [ ] admin analytics/alerts · [ ] `.admin` broadcast · [ ] auto-approve trusted vendors · [ ] vendor status/DM ingestion · [ ] watermark (decision on library) · [ ] perceptual hash · [ ] marginal price bands · [ ] per-tenant plugin flags/prefix · [ ] multi-item orders · [ ] scheduled posting · [ ] web dashboard (optional) · [ ] sharding.
+Later (proposed, see roadmap): [x] renewal reminders (0.4.0) · [x] billing/payment records (0.4.0) · [x] admin analytics/alerts (0.4.0) · [x] `.admin` broadcast (0.4.0) · [x] auto-approve trusted vendors (0.5.0) · [x] vendor status/DM ingestion (0.5.0) · [x] watermark (0.6.0, sharp) · [x] perceptual hash (0.6.0) · [ ] marginal price bands (dropped) · [ ] per-tenant plugin flags/prefix · [x] multi-item orders (0.5.0) · [x] scheduled posting (0.5.0, set hour) · [x] web dashboard (0.8.0, read-only v1 with WhatsApp code login; admin views included) · [x] external metrics (0.8.0: Prometheus extras, METRICS_TOKEN, docs/MONITORING.md; no live service connected yet) · [ ] sharding (parked 2026-12-26: needs paid hosting with several always-on workers; not possible on Render Free / Botkeep Free).
 
 ## 3. Backend tasks
 - [ ] Verify `core/aicare.ts` ↔ `core/orderChat.ts` integration paths (order-started/step/confirmed/cancelled/soldout/handoff/noroom) with `aiTakeOrders` on and off.
@@ -50,12 +50,12 @@ Later (proposed, see roadmap): [ ] renewal reminders · [ ] billing/payment reco
 - [ ] Keep every suite green; keep strict waits (`must`); sleep between repeated commands (cooldowns).
 - [ ] Re-run `smoke7` (deploy checks) after stage 6 changes (it passed on the working tree today).
 - [ ] Add a regression test for each pilot bug.
-- [ ] Consider a CI workflow.
+- [x] (closed 2026-12-26) CI workflow was added and then removed at the user's request (`.github/workflows/ci.yml` deleted). Run `npm run typecheck` and `npm test` locally.
 
 ## 9. Deployment and infrastructure
 - [ ] (U) Confirm Render plan (sleep/spin-down?) and write `docs/DEPLOY_RENDER.md` (Koyeb guide exists).
 - [ ] Build the Docker image on a machine with Docker and fix anything the simulation missed.
-- [ ] Measure real memory per online session (`/health` `rssMb`) and set MAX_SESSIONS accordingly.
+- [x] (done 2026-12-26, v0.7.0) Measure memory per session with `scripts/profileMemory.mjs` (~14MB per unlinked socket, base ~186–246MB on Node 24; doctor estimate now 200+30*n). Real host reading recorded 2026-12-26: 174.4MB RSS with 2 linked sessions online of 4, no errors/warnings, under the 380MB soft limit. Still to confirm with all sessions busy and after a full day via `/health` and `/metrics`.
 - [ ] Ensure exactly one instance; verify the rolling-deploy takeover behavior on the real host.
 
 ## 10. Documentation

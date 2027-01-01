@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = {
     intakeStatusDm: false,
     captionHeader: '',
     captionFooter: '',
+    watermarkEnabled: false,
     aiMode: 'off',
     aiReplyInGroups: true,
     aiReplyToStatus: true,

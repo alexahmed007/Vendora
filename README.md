@@ -9,10 +9,13 @@ without the economy/games and without single-tenant globals.
 - `docs/RUNBOOK.md`: day-to-day running: what each alert means, plans and payments, backups, moving hosts, "it's not working".
 - `docs/ONBOARDING.md`: the welcome message and terms (template) for a new customer.
 - `docs/PILOT.md`: the checklist for the first real customer: what to test, safe settings, what to send back.
+- `docs/MONITORING.md`: connect an outside monitoring service to `/metrics` (Prometheus text, `METRICS_TOKEN`, alert rules, dashboard panels) and use the built-in web dashboard.
 - `npm run doctor`: pre-flight check (admin number, time zone, database write/read test, AI key, memory estimate). Run it before every deploy.
 - A configured-but-unreachable database stops the bot (exit 1 with a `[fatal]` line) instead of falling back to local files.
   Production databases are MongoDB (`MONGO_URL`) or PostgreSQL (`POSTGRES_URL`); SQLite/MySQL are optional extras that the Docker image leaves out.
 - `GET /health` shows version, storage, uptime, memory and session states (no phone numbers). After each deploy you also get a `🟢 Bot online` message in your own chat.
+- `GET /metrics` shows counters, problem counts, live memory and session counts as JSON (`?format=prom` for Prometheus text). No phone numbers. Set `METRICS_TOKEN` to require the token on `/metrics`.
+- `GET /dashboard` is the web dashboard. Send `.web` in your own chat to get a one-time login code, then open the page. Read-only: overview, items, orders; the admin also sees customers and problems.
 
 ## Run
     cp .env.example .env              # set ONE database URL (or leave blank for JSON files) and ADMIN_NUMBER (your own number, country code first)
@@ -23,12 +26,13 @@ Link it (WhatsApp > Linked devices > Link with phone number). From then on, in y
 
     .admin                       # numbered admin menu: Customers / Add customer / System (opens in your own chat)
     .admin add acme 2348012345678 "Acme Fashion" 30   # id, number, label, trial days -> the pairing code arrives in this chat
-    .admin list | status | pause <id> | resume <id> | extend <id> <days> | restart <id>   # text versions
+    .admin list | status | problems | pause <id> | resume <id> | extend <id> <days> | restart <id>   # text versions
     .menu                        # each reseller's dashboard: Items, Posting, AI customer care, Vendor groups, Settings
     .source add [name] | list    # add a vendor group: pick it from your own group list (most vendor groups are locked, so you can't type in them)
     .target add [name] | list    # add one of YOUR customer groups to post approved items to (same picker)
     .post stop | start | status | retry    # kill switch and queue status
     .ai on | off | always | status | pause | resume | test <question>   # AI customer care
+    .web                         # one-time login code for the web dashboard (/dashboard)
     .ping  .help
 
 Extending a plan: an expired plan restarts from the moment you extend (the lapsed days aren't billed) and the session starts at once;
@@ -77,7 +81,7 @@ Turn it on with `.ai on` or `.menu` -> AI customer care. It is OFF by default an
 ## Orders & business tools (stage 6)
 Home menu: 1 Items · 2 Orders · 3 Posting · 4 AI customer care · 5 Vendor groups · 6 Shop tools · 7 Settings · 8 Refresh.
 
-- **Price bands** (Settings → Price bands): a different markup by the vendor's price, typed in one message. A percentage (`1000-7000 add 30 percent`, `20000 upward 21 percent`) or an **exact profit** (`1000-5000 add ₦1500`, `5001-10000 add 2k`, `10001 upward add 3000`); you can mix both. An exact-profit band means price = vendor price + amount, never rounded. A bare number above 500 is an amount; up to 100 a percentage; 101–500 with no ₦ or % is asked, not guessed. A vendor's own markup still wins; bands replace the flat markup. Note: bands are *stepped*, so a vendor price just under an edge can sell for more than one just over it (₦7,000 → ₦9,100 but ₦7,100 → ₦8,900 with the example table).
+- **Price bands** (Settings → Price bands): a different markup by the vendor's price, typed in one message. A percentage (`1000-7000 add 30 percent`, `20000 upward 21 percent`) or an **exact profit** (`1000-5000 add ₦1500`, `5001-10000 add 2k`, `10001 upward add 3000`); you can mix both. An exact-profit band means price = vendor price + amount, never rounded. A bare number above 500 is an amount; up to 100 a percentage; 101–500 with no ₦ or % is asked, not guessed. A vendor's own markup still wins; bands replace the flat markup. Note: a dearer vendor item never sells for less than a cheaper one, so just above a band's top the price stays level for a short stretch (with the client's table, costs ₦7,000 to ₦7,280 all sell at ₦9,100) until the next percentage catches up; the Price bands screen explains it and "Try a price" says "held level" inside that stretch.
 - **The assistant takes orders** (AI customer care → Take orders, private chats only): quantity → name → address (or "pickup") → summary → "yes". Fixed questions, no model; a side question is answered and the customer is steered back; "cancel" works at every step; two unusable answers hand over to you. In a group it sends the customer to your private chat. Confirmed orders reserve stock, notify you with a wa.me link, and send your payment details if you saved them.
 - **Orders** (`.menu` → Orders, or `.orders`): open/past orders, detail, Mark paid / delivered (the customer is told when *Order updates* is on), Send payment details, Add a note, Cancel (returns stock), and **New order** for sales you took yourself (use the international number, e.g. 2348031234567, not 0803…).
 - **Stock** (Shop tools → Stock): set a count per item; reaching 0 marks it sold out by itself and more stock puts it back on sale; untracked items are never limited.
@@ -86,6 +90,32 @@ Home menu: 1 Items · 2 Orders · 3 Posting · 4 AI customer care · 5 Vendor gr
 - **Who the assistant answers** (AI customer care → *Answers*, last option): *Shop questions only* (default) or *Everyone*. In shop-only mode a new private chat is answered only if it is about the shop (names one of your items, or uses shop words like price / how much / available / deliver / order / warranty / "una get…"); "Hello", "Good morning dear", "Tried calling you back" and a first bare photo or voice note are ignored with no reply and no lead. Once a real conversation is under way, follow-ups work as normal. WhatsApp Channels and broadcast lists are never treated as customers. `.ai pause` / `.ai resume` typed in a chat still mutes or unmutes that one chat.
 - **Plans:** an expired trial/plan is never started or revived by Start/Restart (extend it first), is stopped by a check every 2 minutes (and right after boot), and is stopped if it reconnects after its end date.
 - Item names shown to customers and in orders/digests never contain a price (neither the vendor's nor yours).
+
+## Logo watermark and duplicate photos (stage 8d)
+Image work uses **sharp** (a native image library). It is a real dependency, pinned exactly; the Docker image adds its linux-x64 build explicitly because npm files it under optional packages.
+
+- **Logo watermark** (Settings → Logo watermark, last option): send your logo as a photo in your own chat (PNG with a clear background looks best; it is shrunk to fit 512×512). Saving it turns the watermark on. Every PHOTO you post afterwards (to groups and to Status) gets the logo in the bottom-right corner, about a fifth of the width, with a small margin; the photo keeps its format (JPEG stays JPEG, PNG stays PNG). Videos are never changed. You can switch it on/off, change the logo or remove it. A photo that cannot be decoded is posted unchanged: a bad image never blocks a post. The logo is stored per customer in its own table (`assets`, included in `.admin delete`).
+- **Duplicate photos** (always on at intake): when a vendor post arrives, the first photo is fingerprinted (a 64-bit difference hash) and compared with every item already in the catalog (`PHASH_MAX_DISTANCE`, default 8 bits of 64).
+  - The **same vendor** posts the same picture again, re-compressed or re-uploaded (different WhatsApp file hash): it is a re-post of the existing item (price history and `reposts` updated), not a second item.
+  - A **different vendor** posts the same picture: the new item is created normally but flagged as a **possible duplicate** — marked ⚠️ in New items, the item screen names the vendor whose item it looks like, and auto-approve never queues it. You decide: approve it or ignore it.
+  - A picture that is clearly different is untouched; if the photo cannot be downloaded or decoded, the item is created without a fingerprint, as before.
+  - Cost of the check: the first photo of each new vendor post is downloaded once at intake (behind the same one-image-at-a-time gate as posting) to read its fingerprint; photo bytes are still not stored.
+
+## Web dashboard and external monitoring (stage 9, part 2)
+- **Web dashboard** at `/dashboard`, served by the bot itself on the same port. No outside scripts, no extra dependency. Send `.web` in your own chat with the bot: it replies with a one-time code (`XXXX-XXXX`, 10 minutes, any case, works once). Typing the code on the page gives a login for 12 hours. Codes and login tokens are stored hashed (SHA-256).
+  - An owner sees only their own shop: today and 7-day figures (orders, money in, posts, AI replies, new items, new leads), posting queue state, low stock, items with the selling price under current settings (never the vendor's price), and orders (no customer phone numbers).
+  - The platform admin (control tenant) also sees the customers list (status, plan end, session online) and the problems list (counts, latest warnings/errors, memory).
+  - The page is read-only. It needs no password; without a fresh code from WhatsApp there is no way in. Failed logins are limited to 10 tries per 10 minutes per address. `WEB_DASHBOARD=off` turns the page and its API off. Set `PUBLIC_URL` so the `.web` reply shows the full link.
+  - Deleting a customer removes their code and web sessions. Admin rights follow the account: only a code issued to the control tenant's owner gives the admin views.
+- **External monitoring** (`docs/MONITORING.md`): `GET /metrics?format=prom` now also has `reseller_problems_total{level}`, `reseller_memory_limit_soft_bytes` / `_hard_bytes`, and one `reseller_tenant_online{tenant="id"}` gauge per customer (ids only, no phone numbers). Set `METRICS_TOKEN` to require `Authorization: Bearer <token>` or `?token=<token>` on `/metrics`; `/health` stays open for the host's health check. `docs/MONITORING.md` has a scrape setup, alert rule examples and dashboard panels. No outside service was connected from this workspace; the steps follow the services' public docs.
+
+## Problems, metrics and memory (stage 9)
+You can see what is going wrong without reading raw server logs.
+
+- **Admin menu → 🩺 Problems** (appended last, option 8, so the earlier administration options keep their numbers) and **`.admin problems`**: counts since start (messages, commands, posts sent/failed, AI replies/failures), warnings and errors, memory, and the latest 8 warnings/errors with time, customer id and event. The full list holds the last 50; it is kept in memory only and resets when the bot restarts. `.admin status` also shows the warning/error counts.
+- **`GET /metrics`** returns JSON: counters (messages, commands, posts, items, AI replies, reconnects, alerts, errors, warnings), problem counts, live memory (rss, heap used/total, external), session counts and the memory limits. `GET /metrics?format=prom` returns the same figures as Prometheus text for a dashboard. Like `/health` it has no login and exposes no phone numbers or message text.
+- **Structured logs**: set `LOG_FORMAT=json` and every bot log line becomes one JSON object: `{ts, level, event, msg, ...fields}`, with `tenant`, `plugin`, `productId`, `jobId`, `error` and so on where they apply. Event names include `boot`, `session.online`, `session.closed`, `session.reconnecting`, `session.halted`, `post.sent`, `post.failed`, `item.created`, `item.repost`, `ai.reply`, `ai.handoff`, `ai.error` and `plugin.error`. The default stays the old plain `[tag] message` text; `LOG_LEVEL` still only silences or enables the Baileys library's own logs.
+- **`npm run profile`** (or `node --expose-gc scripts/profileMemory.mjs 0 1 2 3 5`) opens that many real Baileys sockets (unlinked) with one fully warmed tenant runtime each and prints RSS, heap used, per-session cost and how many sessions fit under `MEM_SOFT_MB` / `MEM_HARD_MB`. Measured in the build workspace on Node 24 (2026-12-26): about 186MB base with no sockets (about 246MB for the full bot with plugins) and **about 14MB per unlinked session**. **Real host** (user's host, 2026-12-26, `/metrics`): 174.4MB RSS (heap used 52.5MB) with 2 linked sessions online of 4, no errors or warnings, under the 380MB soft limit (hard 500MB on this host). That is lower than the doctor's rough estimate of `200 + 30 × MAX_SESSIONS` MB (320MB for 4 sessions), which stays a guard only. Unlinked sockets use less than linked, busy ones (Signal keys, traffic, photo spikes), so keep checking `/health` `rssMb` and `/metrics` when all sessions are busy and after a full day. With the defaults on a 512MB host (`MAX_SESSIONS=3`, soft 380, hard 460) there is room to spare.
 
 ## AI keys and models
 Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` for any OpenAI-compatible service) in the host's environment: just the key, no quotes or spaces. Leave `GROQ_MODEL` / `GEMINI_MODEL` unset to use the built-in lists of current models (providers retire models: Groq's llama-3.3-70b-versatile and Gemini's 2.5-flash both stopped working in 2026). Type **`.ai check`** in your own chat to test every provider and model live; it shows the provider's own error and what to change.
@@ -135,11 +165,13 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` (or `AI_BASE_URL` + `AI_API_KEY` + `A
 ## Tests
     npm test    # build + 10 store/auth, 18 router/host/menu, 16 parsing/ingestion/dashboard/admin, 17 posting, 15 plan-extension/AI-care,
                 # 7 group-picker, 5 deployment, 22 stage-6 (price bands, order flow, stock, orders, assistant takes orders) and
-                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) 5 delete-customer, 7 stage-8a (auto-approve, set hour, caption header/footer), 5 multi-item orders and 5 Status/DM intake = 163 checks.
+                # 19 stage-6 part 2 (subscribe/STOP, first-connection welcome, expired plans, broadcast engine, reports, summary, every new dashboard screen), 7 stage-7 part 1 (payments, renewal reminders, Billing screens) and 5 stage-7 part 2 (alerts, platform activity, notices to customers) 5 delete-customer, 7 stage-8a (auto-approve, set hour, caption header/footer), 5 multi-item orders, 5 Status/DM intake 8 stage-8d (logo watermark, duplicate photos) 5 stage-9 (metrics, structured logs, Problems screen, `/metrics`) and 3 stage-9 part 2 (web dashboard, login codes, `METRICS_TOKEN`) = 179 checks.
                 # (fake sockets + local JSON files; refuses to run if a DB URL is set, ignores .env)
 
 ## Not yet tested (needs a real phone)
+Stage 8d (logo watermark, duplicate-photo detection) has only been run on made-up images with fake sockets: real vendor photos (size, EXIF rotation, odd formats), how the logo looks on real product photos, and how well the 8-bit distance separates real look-alike listings from different products are all unverified on real posts.
 Everything in stage 6 (order conversation with real customers, payment/delivery messages, broadcast delivery and opt-in, the evening summary) has only been run against fake sockets.
 Real vendor message shapes (album headers, file hashes), real AI answers (model names and quality), how real customers' status/group replies arrive, downloading and re-sending real photos, status posts actually appearing,
 whether WhatsApp tolerates the posting pace on a real number, memory per *online* session.
 Please send me captions your vendors really use that the preview gets wrong.
+Stage 9 memory profiling used unlinked Baileys sockets on the sandbox: memory per linked, busy session on the production host is still unmeasured (watch `/health` `rssMb` and `/metrics`).

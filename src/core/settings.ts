@@ -37,6 +37,9 @@ export interface TenantSettings {
   captionHeader: string;
   captionFooter: string;
 
+  /** Put the reseller's saved logo (Settings → Logo watermark) on every photo posted. Off = photos go out untouched. */
+  watermarkEnabled: boolean;
+
   /** Also read vendors' Status posts and direct messages (only from people you add by number). Off by default. */
   intakeStatusDm: boolean;
 
@@ -102,6 +105,7 @@ export const DEFAULT_SETTINGS: TenantSettings = {
   intakeStatusDm: false,
   captionHeader: '',
   captionFooter: '',
+  watermarkEnabled: false,
   aiMode: 'off',
   aiReplyInGroups: true,
   aiReplyToStatus: true,

@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { logLine } from './log.js';
 import { runReminders } from './reminders.js';
 import type { SessionManager } from './sessionManager.js';
 
@@ -9,9 +10,11 @@ import type { SessionManager } from './sessionManager.js';
 export async function runPlatformJobs(sessions: SessionManager): Promise<void> {
   try {
     const r = await runReminders(sessions);
-    if (r.sent.length || r.silent || r.failed.length) console.log(`[reminders] sent ${r.sent.length}, recorded ${r.silent} old, failed ${r.failed.length}`);
+    if (r.sent.length || r.silent || r.failed.length) {
+      logLine('info', 'reminders', `sent ${r.sent.length}, recorded ${r.silent} old, failed ${r.failed.length}`, { sent: r.sent.length, recorded: r.silent, failed: r.failed.length });
+    }
   } catch (err) {
-    console.error(`[reminders] ${(err as Error).message}`);
+    logLine('error', 'reminders', (err as Error).message, { error: (err as Error).message });
   }
 }
 

@@ -8,6 +8,8 @@ import { inQuietHours, localParts } from '../lib/postingPolicy.js';
 import { searchProducts } from '../lib/productSearch.js';
 import { GENERIC_FORBIDDEN, checkReply, isAffirmative, isBargain, isNoReplyText, isOrderIntent, needsHuman, parseHandoff } from '../lib/replyGuard.js';
 import { throughAiGate, type AiClient } from './ai.js';
+import { logLine } from './log.js';
+import { count } from './metrics.js';
 import { listProducts, type Product } from './catalog.js';
 import { addAiLog, addLead, type Lead } from './leads.js';
 import { hasActiveOrder, orderTurn } from './orderChat.js';
@@ -231,7 +233,8 @@ export async function answerInquiry(ctx: TenantContext, q: Inquiry, deps: Answer
     });
     raw = await throughAiGate(config.aiMaxConcurrent, () => deps.ai.complete({ system, messages: buildMessages(mem.history, text), maxTokens: 250, temperature: 0.3 }));
   } catch (err) {
-    ctx.log.error(`ai: ${(err as Error).message}`);
+    count('ai_failures');
+    logLine('error', 'ai.error', `ai: ${(err as Error).message}`, { tenant: ctx.id, error: (err as Error).message });
     return handoff(MESSAGES.hold, 'question', 'ai-unavailable');
   }
 
@@ -242,7 +245,7 @@ export async function answerInquiry(ctx: TenantContext, q: Inquiry, deps: Answer
     forbiddenTerms: [...GENERIC_FORBIDDEN, ...vendors.map((v) => v.name), ...shown.map((p) => p.vendorName)],
   });
   if (!guard.ok) {
-    ctx.log.warn(`ai reply blocked (${guard.reason}${guard.detail ? `: ${guard.detail}` : ''})`);
+    logLine('warn', 'ai.reply_blocked', `ai reply blocked (${guard.reason}${guard.detail ? `: ${guard.detail}` : ''})`, { tenant: ctx.id, reason: guard.reason, ...(guard.detail ? { detail: guard.detail } : {}) });
     return handoff(MESSAGES.hold, 'question', `guard:${guard.reason}`);
   }
   if (parsed.handoff) return handoff(guard.text, 'question', 'model-handoff');

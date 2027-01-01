@@ -1,5 +1,7 @@
 import { config } from '../config.js';
 import { getAi } from '../core/ai.js';
+import { logLine } from '../core/log.js';
+import { count } from '../core/metrics.js';
 import { aiSentOn, answerInquiry, isOpenNow, isVendorChat } from '../core/aicare.js';
 import { cleanJid } from '../core/jid.js';
 import { clearOrderDrafts, hasActiveOrder } from '../core/orderChat.js';
@@ -107,12 +109,20 @@ export async function sweep(ctx, deps = {}) {
         outcomes.push(outcome);
         if (outcome.kind === 'skip' || !outcome.reply)
             continue;
+        if (outcome.kind === 'reply') {
+            count('ai_replies');
+            logLine('info', 'ai.reply', `replied (${outcome.reason})`, { tenant: ctx.id, channel: p.kind, reason: outcome.reason });
+        }
+        else if (outcome.kind === 'handoff') {
+            count('ai_handoffs');
+            logLine('info', 'ai.handoff', `handed over to the owner (${outcome.reason})`, { tenant: ctx.id, channel: p.kind, reason: outcome.reason });
+        }
         await sleep(800 + Math.round(Math.random() * 1_800)); // not instant, like a person typing
         try {
             await sock.sendMessage(p.chatId, { text: outcome.reply }, p.kind === 'dm' ? undefined : { quoted: p.raw });
         }
         catch (err) {
-            ctx.log.error(`ai reply failed: ${err.message}`);
+            logLine('error', 'ai.send_failed', `ai reply failed: ${err.message}`, { tenant: ctx.id, error: err.message });
             continue;
         }
         if (p.kind === 'group')

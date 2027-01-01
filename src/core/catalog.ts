@@ -1,5 +1,6 @@
 import type { PriceMatch } from '../lib/priceParser.js';
 import type { MediaDescriptor } from '../lib/mediaInfo.js';
+import { hammingDistance } from '../lib/perceptualHash.js';
 import type { TenantContext } from './tenantContext.js';
 
 export type ProductStatus = 'new' | 'approved' | 'queued' | 'posted' | 'soldout' | 'ignored';
@@ -39,11 +40,16 @@ export interface Product {
   autoApproved?: boolean;
   /** True when the item is "sold out" because stock reached 0 (so more stock puts it back on sale). */
   stockSoldOut?: boolean;
+  /** Difference hash of the first photo ("does this picture look like another item's?"). Absent when it could not be read. */
+  phash?: string;
+  /** Another product whose photo looks the same (set when a DIFFERENT vendor posts the same picture). The reseller decides. */
+  duplicateOf?: string;
 }
 
 const catalog = (ctx: TenantContext) => ctx.store('catalog');
 const mediaIndex = (ctx: TenantContext) => ctx.store('media_index');
 const msgIndex = (ctx: TenantContext) => ctx.store('msg_index');
+const phashIndex = (ctx: TenantContext) => ctx.store('phash_index');
 
 export const newProductId = (): string => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -72,6 +78,7 @@ export async function indexProduct(ctx: TenantContext, p: Product): Promise<void
   await Promise.all([
     ...p.hashes.filter(Boolean).map((h) => mediaIndex(ctx).set(h, p.id)),
     ...p.sourceMessageIds.map((m) => msgIndex(ctx).set(m, p.id)),
+    ...(p.phash ? [phashIndex(ctx).set(p.id, { hash: p.phash })] : []),
   ]);
 }
 
@@ -88,6 +95,23 @@ export async function findByMessage(ctx: TenantContext, messageId: string): Prom
   return ((await msgIndex(ctx).get(messageId)) as string | null) ?? null;
 }
 
+/**
+ * The existing item whose PHOTO looks the most like this fingerprint, when it is within maxDistance bits.
+ * Ignored items are skipped. Returns the product id and how far apart the pictures are (0 = identical).
+ */
+export async function findSimilarPhoto(ctx: TenantContext, hash: string, maxDistance: number): Promise<{ id: string; distance: number } | null> {
+  const all = (await phashIndex(ctx).getAll()) as Record<string, { hash?: string }>;
+  let best: { id: string; distance: number } | null = null;
+  for (const [id, rec] of Object.entries(all)) {
+    if (!rec?.hash) continue;
+    const distance = hammingDistance(hash, rec.hash);
+    if (distance <= maxDistance && (!best || distance < best.distance)) best = { id, distance };
+  }
+  if (!best) return null;
+  const product = await getProduct(ctx, best.id);
+  return product && product.status !== 'ignored' ? best : null;
+}
+
 /** Keep the catalog bounded: drop old items and anything beyond the newest `maxItems`. Returns how many were removed. */
 export async function pruneCatalog(ctx: TenantContext, maxAgeMs: number, maxItems: number): Promise<number> {
   const all = (Object.values(await catalog(ctx).getAll()) as Product[]).sort((a, b) => b.createdAt - a.createdAt);
@@ -98,6 +122,7 @@ export async function pruneCatalog(ctx: TenantContext, maxAgeMs: number, maxItem
     await Promise.all([
       ...p.hashes.filter(Boolean).map((h) => mediaIndex(ctx).del(h)),
       ...p.sourceMessageIds.map((m) => msgIndex(ctx).del(m)),
+      phashIndex(ctx).del(p.id),
     ]);
   }
   return doomed.length;
