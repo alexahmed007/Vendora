@@ -24,7 +24,7 @@ export async function notifyOwner(ctx, key, text) {
 const nameOf = (p) => (p.rawCaption.split('\n')[0] || 'an item').slice(0, 40);
 // ── queueing ────────────────────────────────────────────────────────────────
 /** Queue an approved item for every place the reseller posts to. */
-export async function enqueueProduct(ctx, productId) {
+export async function enqueueProduct(ctx, productId, opts = {}) {
     const product = await getProduct(ctx, productId);
     if (!product)
         return { queued: 0, reason: 'missing' };
@@ -36,7 +36,8 @@ export async function enqueueProduct(ctx, productId) {
         targets.push({ type: 'status' });
     if (targets.length === 0)
         return { queued: 0, reason: 'no-targets' };
-    await addJobs(ctx, productId, targets);
+    const now = Date.now();
+    await addJobs(ctx, productId, targets, now, Math.max(now, opts.notBefore ?? 0)); // a chosen hour only delays the start: the usual limits, gaps and quiet hours still apply
     product.status = 'queued';
     product.postError = null;
     await saveProduct(ctx, product);

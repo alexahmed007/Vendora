@@ -1,11 +1,15 @@
 import { approveItems } from '../core/approve.js';
+import { config } from '../config.js';
 import { countByStatus, getProduct, listProducts, saveProduct } from '../core/catalog.js';
 import { queueSummary } from '../core/publisher.js';
 import { definePlugin } from '../core/plugin.js';
 import { renderProduct } from '../core/render.js';
 import { getSettings, updateSettings } from '../core/settings.js';
-import { getVendor, listVendors, removeVendor, saveVendor } from '../core/vendors.js';
+import { addPerson, normalizePhone, getVendor, listVendors, removeVendor, saveVendor } from '../core/vendors.js';
+import { applyTemplate, validateTemplate } from '../lib/captionTemplate.js';
+import { inQuietHours } from '../lib/postingPolicy.js';
 import { formatMoney } from '../lib/pricingEngine.js';
+import { nextLocalHour, whenText } from '../lib/schedule.js';
 import { appCtxFrom, askNumber, askText, askValue, back, go, replace, runApp, stay, type ScreenMap } from '../ui/appUi.js';
 import { aiScreens } from '../ui/aiScreens.js';
 import { groupScreens } from '../ui/groupPicker.js';
@@ -107,6 +111,7 @@ const screens: ScreenMap = {
         { label: '💰 Set my own price', value: 'price' },
         ...(p.manualPrice !== null ? [{ label: '↩️ Use my markup again', value: 'auto' }] : []),
         { label: '🚫 Ignore', value: 'ignore', description: 'Hide this item' },
+        { label: '🕒 Approve for a set hour', value: 'schedule', description: 'Post it from a time you pick, e.g. 6pm' },
       ];
       return {
         title: `${p.vendorName}`,
@@ -129,6 +134,20 @@ const screens: ScreenMap = {
           const r = await approveItems(app.ctx, [p.id]);
           app.notice = r.queuedItems
             ? '✅ Approved and queued. I’ll post it gradually.'
+            : r.noTargets
+              ? '✅ Approved. But you haven’t chosen where to post yet: Posting → Groups to post to.'
+              : '✅ Approved.';
+          return back();
+        }
+        case 'schedule': {
+          const hour = await askNumber(app, 'From which hour should it go out? (0 to 23, your local time: 18 means 6pm)', 0, 23);
+          if (hour === null) return stay('Cancelled.');
+          const s = await getSettings(app.ctx);
+          const at = nextLocalHour(Date.now(), config.timeZone, Math.round(hour));
+          const r = await approveItems(app.ctx, [p.id], { notBefore: at });
+          const quiet = inQuietHours(Math.round(hour), s.quietStart, s.quietEnd) ? ` That is inside your quiet hours (${s.quietStart}:00 to ${s.quietEnd}:00), so it will wait until they end.` : '';
+          app.notice = r.queuedItems
+            ? `🕒 Approved. It will be posted from ${whenText(at, Date.now(), config.timeZone)}, at your usual pace.${quiet}`
             : r.noTargets
               ? '✅ Approved. But you haven’t chosen where to post yet: Posting → Groups to post to.'
               : '✅ Approved.';
@@ -160,6 +179,7 @@ const screens: ScreenMap = {
   vendors: {
     async view({ ctx }) {
       const all = await listVendors(ctx);
+      const byNumber = (await getSettings(ctx)).intakeStatusDm;
       return {
         title: 'Vendor groups',
         text: all.length
@@ -168,10 +188,28 @@ const screens: ScreenMap = {
         options: [
           ...all.map((v) => ({ label: `🏪 ${cut(v.name, 30)}${v.enabled ? '' : ' (off)'}`, value: `v:${v.chatId}`, description: v.markupPercent !== null ? `markup ${v.markupPercent}%` : 'default markup' })),
           { label: '➕ Add vendor groups', value: 'add', description: 'Pick them from your groups' },
+          ...(byNumber ? [{ label: '📲 Add a vendor by number', value: 'addperson', description: 'Their Status and direct messages' }] : []),
         ],
       };
     },
-    select: (value) => (value === 'add' ? go('pickgroups', { mode: 'source', page: 0, q: '' }) : value.startsWith('v:') ? go('vendor', { chatId: value.slice(2) }) : stay()),
+    async select(value, app) {
+      if (value === 'add') return go('pickgroups', { mode: 'source', page: 0, q: '' });
+      if (value.startsWith('v:')) return go('vendor', { chatId: value.slice(2) });
+      if (value === 'addperson') {
+        const phone = await askValue<string>(app, {
+          prompt: 'Send the vendor’s phone number with the country code first, digits only. Example: 2348031234567',
+          hint: 'Use digits only, country code first (no 0 at the start), 8 to 15 digits. Or *cancel*.',
+          parse: (t) => normalizePhone(t),
+        });
+        if (phone === null) return stay('Cancelled.');
+        if (phone === app.ctx.tenant.number) return stay('That is your own number.');
+        const name = await askValue<string>(app, { prompt: 'What do you call this vendor? (a short name, e.g. Ada Fabrics)', hint: 'Send a name of 2 to 40 characters, or *cancel*.', parse: (t) => (t.trim().length >= 2 && t.trim().length <= 40 ? t.trim() : null) });
+        if (name === null) return stay('Cancelled.');
+        const v = await addPerson(app.ctx, phone, name);
+        return stay(`✅ ${v.name} (+${phone}) added. Their Status posts and direct messages to you will appear under Items. Their direct messages are not answered by the assistant.`);
+      }
+      return stay();
+    },
   },
 
   vendor: {
@@ -182,15 +220,18 @@ const screens: ScreenMap = {
       return {
         title: v.name,
         text: [
+          ...(v.kind === 'person' ? [`Source: Status posts and direct messages from +${v.phone}`] : []),
           `Status: ${v.enabled ? '✅ importing' : '⏸️ off'}`,
           `Markup: ${v.markupPercent !== null ? `${v.markupPercent}% (just for this vendor)` : `${s.markupPercent}% (your default)`}`,
           `Watermark text removed: ${v.stripPhrases.length ? v.stripPhrases.map((x) => `“${cut(x, 24)}”`).join(', ') : 'none'}`,
+          `Auto-approve: ${v.autoApprove ? '🤖 ON: new items with a sure price are queued without asking' : 'off: you approve each item'}`,
         ].join('\n'),
         options: [
           { label: '✏️ Markup for this vendor', value: 'markup', description: 'Send a number, or "default"' },
           { label: v.enabled ? '⏸️ Stop importing' : '▶️ Start importing', value: 'toggle' },
           { label: '🧼 Remove watermark text', value: 'strip', description: 'A slogan or name vendors add' },
           ...(v.stripPhrases.length ? [{ label: '🧽 Clear watermark list', value: 'clearstrip' }] : []),
+          { label: `🤖 Auto-approve: ${v.autoApprove ? 'ON' : 'OFF'}`, value: 'auto', description: v.autoApprove ? 'New items with a sure price go straight to the queue' : 'Trust this vendor: skip approving each item' },
           { label: '🗑️ Remove this vendor', value: 'remove' },
         ],
       };
@@ -225,6 +266,14 @@ const screens: ScreenMap = {
         case 'clearstrip':
           await saveVendor(app.ctx, { ...v, stripPhrases: [] });
           return stay('🧽 Cleared.');
+        case 'auto': {
+          const on = !v.autoApprove;
+          await saveVendor(app.ctx, { ...v, autoApprove: on });
+          const cap = (await getSettings(app.ctx)).autoApproveMaxPending;
+          return stay(on
+            ? `🤖 Auto-approve is ON for this vendor. From now on a new item whose price I read with confidence is queued and posted gradually (your daily limit, gaps and quiet hours still apply). If I am not sure of a price, or ${cap} items are already waiting, the item stays under New items for you.`
+            : '✋ Auto-approve is OFF: you approve each item again.');
+        }
         case 'remove':
           await removeVendor(app.ctx, v.chatId);
           app.notice = '🗑️ Vendor removed.';
@@ -261,6 +310,10 @@ const screens: ScreenMap = {
           { label: `🔔 Order updates: ${s.orderUpdates ? 'ON' : 'OFF'}`, value: 'updates', description: 'Tell customers when you mark paid / delivered' },
           { label: `🧾 Daily summary: ${s.summaryEnabled ? 'ON' : 'OFF'}`, value: 'summary', description: 'Sent to you each evening' },
           { label: '🕗 Summary hour', value: 'summaryhour', description: `after ${s.summaryHour}:00` },
+          { label: '📝 Caption header', value: 'header', description: s.captionHeader ? cut(s.captionHeader.replace(/\n/g, ' / '), 40) : 'A line above every post' },
+          { label: '📝 Caption footer', value: 'footer', description: s.captionFooter ? cut(s.captionFooter.replace(/\n/g, ' / '), 40) : 'A line below every post' },
+          { label: `📲 Status & DM vendors: ${s.intakeStatusDm ? 'ON' : 'OFF'}`, value: 'intake', description: s.intakeStatusDm ? 'Reading vendors you added by number' : 'Also read vendors’ Status and direct messages' },
+          { label: '🤖 Auto-approve limit', value: 'autolimit', description: `${s.autoApproveMaxPending} items waiting at most` },
         ],
       };
     },
@@ -315,6 +368,34 @@ const screens: ScreenMap = {
           if (v === null) return stay('Cancelled.');
           await updateSettings(app.ctx, { summaryHour: Math.round(v) });
           return stay(`✅ Summary after ${Math.round(v)}:00.`);
+        }
+        case 'header':
+        case 'footer': {
+          const key = value === 'header' ? 'captionHeader' : 'captionFooter';
+          const s = await getSettings(app.ctx);
+          const v = await askValue<string>(app, {
+            prompt: `Send your caption ${value} (up to 5 lines, 200 characters). You can use {price}, {brand} and {contact}. Example: 🔥 NEW ARRIVAL\nOnly {price}. Send - to remove it.`,
+            hint: 'Use only {price}, {brand} and {contact}, at most 5 lines and 200 characters. Send - to remove it, or *cancel*.',
+            parse: (t) => { if (t.trim() === '-') return ''; const c = validateTemplate(t); return c.ok ? c.value : null; },
+          });
+          if (v === null) return stay('Cancelled.');
+          await updateSettings(app.ctx, { [key]: v });
+          if (!v) return stay(`🧹 Caption ${value} removed.`);
+          const sample = applyTemplate(v, { price: formatMoney(15000, s.currencySymbol), brand: s.brandName || 'Your Brand', contact: s.contactLine || 'Order: 0801 234 5678' });
+          return stay(`✅ Saved. It will look like this:\n${sample}`);
+        }
+        case 'intake': {
+          const s = await getSettings(app.ctx);
+          await updateSettings(app.ctx, { intakeStatusDm: !s.intakeStatusDm });
+          return stay(!s.intakeStatusDm
+            ? '📲 ON. Now Vendor groups has “Add a vendor by number”. Only the people you add are read: their Status posts (WhatsApp only delivers a Status that someone has shared with you, usually when they have your number saved) and their direct messages to you. The assistant will not answer those vendors’ direct messages. Everyone else is ignored.'
+            : '📲 OFF. Status posts and direct messages are ignored again (vendors you added by number stay saved).');
+        }
+        case 'autolimit': {
+          const v = await askNumber(app, 'Auto-approve stops adding items once this many are waiting to be posted (1 to 200). Example: 30', 1, 200);
+          if (v === null) return stay('Cancelled.');
+          await updateSettings(app.ctx, { autoApproveMaxPending: Math.round(v) });
+          return stay(`✅ Auto-approve will keep at most ${Math.round(v)} items waiting.`);
         }
         case 'currency': {
           const v = await askText(app, 'Send the currency symbol (e.g. ₦ or $ or GH₵):', 4);

@@ -47,7 +47,7 @@ const nameOf = (p: { rawCaption: string }) => (p.rawCaption.split('\n')[0] || 'a
 // ── queueing ────────────────────────────────────────────────────────────────
 
 /** Queue an approved item for every place the reseller posts to. */
-export async function enqueueProduct(ctx: TenantContext, productId: string): Promise<{ queued: number; reason?: 'no-targets' | 'already-queued' | 'missing' }> {
+export async function enqueueProduct(ctx: TenantContext, productId: string, opts: { notBefore?: number } = {}): Promise<{ queued: number; reason?: 'no-targets' | 'already-queued' | 'missing' }> {
   const product = await getProduct(ctx, productId);
   if (!product) return { queued: 0, reason: 'missing' };
   if ((await jobsForProduct(ctx, productId)).some((j) => j.state === 'pending' || j.state === 'sending')) return { queued: 0, reason: 'already-queued' };
@@ -57,7 +57,8 @@ export async function enqueueProduct(ctx: TenantContext, productId: string): Pro
   if (settings.postToStatus) targets.push({ type: 'status' });
   if (targets.length === 0) return { queued: 0, reason: 'no-targets' };
 
-  await addJobs(ctx, productId, targets);
+  const now = Date.now();
+  await addJobs(ctx, productId, targets, now, Math.max(now, opts.notBefore ?? 0));   // a chosen hour only delays the start: the usual limits, gaps and quiet hours still apply
   product.status = 'queued';
   product.postError = null;
   await saveProduct(ctx, product);

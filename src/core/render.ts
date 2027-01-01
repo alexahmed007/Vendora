@@ -1,6 +1,7 @@
+import { applyTemplate } from '../lib/captionTemplate.js';
 import { cleanCaption } from '../lib/captionCleaner.js';
 import { pickPrimary, parsePrices, type PriceMatch } from '../lib/priceParser.js';
-import { DEFAULT_RULES, resalePrice, symbolFor, type PricingRules } from '../lib/pricingEngine.js';
+import { DEFAULT_RULES, formatMoney, resalePrice, symbolFor, type PricingRules } from '../lib/pricingEngine.js';
 import type { Product } from './catalog.js';
 import type { TenantSettings } from './settings.js';
 import type { VendorSource } from './vendors.js';
@@ -29,7 +30,7 @@ export interface Rendered {
  * Preview / final text for a product under the reseller's CURRENT settings, so changing markup or
  * contact line later changes every item that hasn't been posted yet.
  */
-export function renderProduct(p: Product, settings: TenantSettings, vendor: VendorSource | null): Rendered {
+export function renderProduct(p: Product, settings: TenantSettings, vendor: VendorSource | null, opts: { template?: boolean } = {}): Rendered {
   const rules = rulesFor(settings, vendor);
   const primary = pickPrimary(parsePrices(p.rawCaption));
 
@@ -47,10 +48,15 @@ export function renderProduct(p: Product, settings: TenantSettings, vendor: Vend
     stripPhrases: vendor?.stripPhrases,
   });
 
+  const sellPrice = cleaned.primary ? price(cleaned.primary.value, cleaned.primary) : null;
+  // The reseller's own header/footer wrap the cleaned caption (not used where the text is only facts for the assistant).
+  const vars = { price: sellPrice === null ? '' : formatMoney(sellPrice, settings.currencySymbol), brand: settings.brandName, contact: settings.contactLine };
+  const header = opts.template === false ? '' : applyTemplate(settings.captionHeader, vars);
+  const footer = opts.template === false ? '' : applyTemplate(settings.captionFooter, vars);
   return {
-    caption: cleaned.text,
+    caption: [header, cleaned.text, footer].filter(Boolean).join('\n\n'),
     cost: cleaned.primary?.value ?? null,
-    price: cleaned.primary ? price(cleaned.primary.value, cleaned.primary) : null,
+    price: sellPrice,
     removed: cleaned.removed,
   };
 }

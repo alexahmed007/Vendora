@@ -1,6 +1,13 @@
-# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.4.1)
+# KNOWN ISSUES, RISKS AND UNRESOLVED QUESTIONS (as of 2026-12-22, v0.5.0)
 
 **Resolved in the Stage-6 release (0.3.0):** KI-01 (test expectation fixed), KI-02 (smoke8 finished, smoke9 written, both in `npm test`), KI-03 (Stage-6 code now covered by smoke8/9 with fakes), KI-04 (README/.env.example/PILOT updated, version 0.3.0), KI-05 (the Stage-6 ZIP is the release), KI-06 (order-taking tested with `aiTakeOrders:true`). The original entries below are kept for history.
+
+**New in 0.5.0 (Stage 8):**
+- **KI-36** "Scheduled posting time" was vague in the roadmap; built as "post this item / batch from a chosen hour" (once). There is no recurring "every day at 6pm" schedule. Confirm with the user if that is what they meant.
+- **KI-37** Status/DM intake (8c) is built on assumed WhatsApp message shapes and has never seen a real Status or vendor DM. Known limits: only senders whose phone number WhatsApp reveals can be matched (@lid-only senders are ignored); WhatsApp only delivers a Status someone shared with you; a Status's media may stop being downloadable after about 24 hours, so approve those items the same day. A vendor's DMs are consumed (never answered by the assistant) even when that vendor is paused.
+- **KI-38** Auto-approve counts "medium" price confidence as sure (same rule as bulk approve). If that is too loose, require "high" in `maybeAutoApprove` (core/autoApprove.ts uses `needsReview`).
+- **KI-39** Caption header/footer are per shop, not per vendor. Multi-item orders: the second item must be named clearly (an ambiguous name asks again, then returns to the summary); up to 5 different items.
+- **KI-40** Parked: logo watermark and image-duplicate detection (native image libraries vs the no-native-modules rule): needs a decision.
 
 **New in 0.4.0 (Stage 7):**
 - **KI-28** ✅ RESOLVED in 0.4.1 (`.admin delete`, core/deleteCustomer.ts, core/purge.ts). Payments are kept; backups and AI-provider logs are outside its reach. Original problem: no way to delete a customer's data.

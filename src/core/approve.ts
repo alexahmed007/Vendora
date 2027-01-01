@@ -3,7 +3,7 @@ import { enqueueProduct } from './publisher.js';
 import type { TenantContext } from './tenantContext.js';
 
 /** Approve items and queue them for posting. Shared by the item screen and "approve all". */
-export async function approveItems(ctx: TenantContext, ids: string[]): Promise<{ approved: number; queuedItems: number; noTargets: boolean }> {
+export async function approveItems(ctx: TenantContext, ids: string[], opts: { notBefore?: number } = {}): Promise<{ approved: number; queuedItems: number; noTargets: boolean }> {
   let approved = 0;
   let queuedItems = 0;
   let noTargets = false;
@@ -13,7 +13,7 @@ export async function approveItems(ctx: TenantContext, ids: string[]): Promise<{
     p.status = 'approved';
     await saveProduct(ctx, p);
     approved++;
-    const r = await enqueueProduct(ctx, id);
+    const r = await enqueueProduct(ctx, id, opts);
     if (r.queued > 0) queuedItems++;
     if (r.reason === 'no-targets') noTargets = true;
   }

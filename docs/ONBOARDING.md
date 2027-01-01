@@ -40,3 +40,10 @@ Fill in the square-bracket parts yourself. If you have customers in a country wi
 - Before and after their plan ends: renewal reminders from *your* number to theirs (never overnight).
 - Notices you send yourself (📣 Message customers).
 Nothing else. It never messages a customer's own buyers on your behalf except what that customer set up (posts, assistant replies, order updates, broadcasts to people who subscribed).
+
+## What to show customers (new in Stage 8)
+- **Trusted vendors:** `.menu` → Vendor groups → the vendor → 🤖 Auto-approve. New items with a sure price are queued without asking, still at the slow pace; anything unsure waits for them. Settings → 🤖 Auto-approve limit caps how many may wait.
+- **Post at a good time:** on any item, or on Approve all, "🕒 Approve for a set hour" (for example 18 for 6pm). It only delays the start; limits and quiet hours still apply.
+- **Their own words on every post:** Settings → Caption header / footer, e.g. `🔥 NEW ARRIVAL` and `Order: {contact}`. `{price}`, `{brand}` and `{contact}` are filled in; the vendor's name can never be used.
+- **Orders with several items:** after the summary a customer can reply *add* or name another item (up to 5 items).
+- **Vendors who use Status or direct messages** (only if their customer wants it; try it with one vendor first): Settings → 📲 Status & DM vendors → ON, then Vendor groups → 📲 Add a vendor by number. That vendor's direct messages are not answered by the assistant, so tell the customer to keep personal chats with that vendor off the number, or not to use this for them.

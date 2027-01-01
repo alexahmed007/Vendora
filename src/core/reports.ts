@@ -25,6 +25,8 @@ export interface ReportData {
   kind: ReportKind;
   posts: number;
   imported: number;
+  /** Of those, how many a trusted vendor's auto-approve took without asking. */
+  autoApproved: number;
   posted: number;
   aiReplies: number;
   newLeads: number;
@@ -56,6 +58,7 @@ export async function gatherReport(ctx: TenantContext, kind: ReportKind, now = D
     kind,
     posts,
     imported: products.filter((p) => inRange(p.createdAt)).length,
+    autoApproved: products.filter((p) => p.autoApproved && inRange(p.createdAt)).length,
     posted: products.filter((p) => inRange(p.postedAt)).length,
     aiReplies,
     newLeads: (await listLeads(ctx)).filter((l) => inRange(l.at)).length,
@@ -73,7 +76,7 @@ export const isQuietReport = (d: ReportData): boolean =>
 export function formatReport(d: ReportData, o: { brand: string; symbol: string }): string {
   const money = (n: number) => formatMoney(n, o.symbol);
   const lines = [`📊 *${d.kind === 'today' ? 'Today' : 'Last 7 days'}*${o.brand ? ` · ${o.brand}` : ''}`];
-  if (d.imported + d.posted + d.posts > 0) lines.push(`📥 ${d.imported} new item${d.imported === 1 ? '' : 's'} from vendors · ✅ ${d.posted} posted · 📤 ${d.posts} post${d.posts === 1 ? '' : 's'} sent`);
+  if (d.imported + d.posted + d.posts > 0) lines.push(`📥 ${d.imported} new item${d.imported === 1 ? '' : 's'} from vendors${d.autoApproved ? ` (${d.autoApproved} auto-approved)` : ''} · ✅ ${d.posted} posted · 📤 ${d.posts} post${d.posts === 1 ? '' : 's'} sent`);
   if (d.aiReplies + d.newLeads > 0) lines.push(`🤖 ${d.aiReplies} assistant repl${d.aiReplies === 1 ? 'y' : 'ies'} · 🙋 ${d.newLeads} new lead${d.newLeads === 1 ? '' : 's'}`);
   if (d.orders.created > 0) {
     const bits = [d.orders.paid && `${d.orders.paid} paid`, d.orders.delivered && `${d.orders.delivered} delivered`, d.orders.pending && `${d.orders.pending} pending`, d.orders.cancelled && `${d.orders.cancelled} cancelled`].filter(Boolean).join(', ');

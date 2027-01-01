@@ -83,3 +83,10 @@ IDs are stable references used by the other handover files.
 - **Free Render instances are not for customers** (they spin down after 15 idle minutes). The docs say so plainly.
 - **Deleting a customer is ordered so it can be interrupted and re-run**: pause → remove session (device signed out) → purge → purge again → delete the record last. Every per-tenant table must be listed in `TENANT_NAMESPACES` (core/purge.ts); the test scans the source so the list cannot go stale. Add a table → add it there.
 - **Delete needs a deliberate confirmation**: the exact word `DELETE` (command) or the customer's exact id (menu). Payments are kept (the admin's accounts); say so to the customer.
+
+## I. Stage 8 decisions (2026-12-22)
+- **Auto-approve never posts an unsure price and never bypasses posting limits**: it only queues. A long waiting line (`autoApproveMaxPending`) stops it, so a dump from one vendor cannot go stale. Re-posts are not re-approved.
+- **A chosen hour delays the start only** (`notBefore`); everything else about posting is unchanged. "Scheduled posting time" was read as per item/batch, not recurring.
+- **The vendor's name can never appear in a caption template** (`{vendor}` is rejected): resellers keep sources private.
+- **Multi-item orders**: only an item named in the current message can be added (a remembered focus must not add by accident). "no" leaves an item out; only "cancel" at the summary ends the order. Losing a nearly finished order because of a failed add is worse than asking the owner: after two bad answers the order returns to its summary.
+- **Status/DM intake is off by default and person-by-person**: only numbers the reseller adds are read; a vendor's DMs are consumed so the assistant cannot answer a vendor as a customer. Unverified on real WhatsApp, so it ships switched off.

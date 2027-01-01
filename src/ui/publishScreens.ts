@@ -4,6 +4,9 @@ import { clearFailed, enqueueApproved, queueSummary, retryFailed } from '../core
 import { listJobs } from '../core/queue.js';
 import { getSettings, updateSettings } from '../core/settings.js';
 import { getTarget, listTargets, removeTarget, saveTarget } from '../core/targets.js';
+import { config } from '../config.js';
+import { inQuietHours } from '../lib/postingPolicy.js';
+import { nextLocalHour, whenText } from '../lib/schedule.js';
 import { askNumber, back, go, stay, type ScreenMap } from './appUi.js';
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -180,18 +183,28 @@ export const publishScreens: ScreenMap = {
       return {
         title: 'Approve all',
         text: `Approve and queue ${ok.length} item${ok.length === 1 ? '' : 's'}?\nItems where I wasn’t sure of the price (${fresh.length - ok.length > 0 ? fresh.length - ok.length : 0}) stay for you to check one by one.`,
-        options: ok.length ? [{ label: `✅ Yes, approve ${ok.length}`, value: 'yes' }] : [],
+        options: ok.length ? [{ label: `✅ Yes, approve ${ok.length}`, value: 'yes' }, { label: '🕒 Approve for a set hour', value: 'schedule', description: 'Start posting them from a time you pick' }] : [],
       };
     },
     async select(value, app) {
-      if (value !== 'yes') return stay();
-      
+      if (value !== 'yes' && value !== 'schedule') return stay();
+      let notBefore: number | undefined;
+      let quiet = '';
+      if (value === 'schedule') {
+        const hour = await askNumber(app, 'Start posting them from which hour? (0 to 23, your local time: 18 means 6pm)', 0, 23);
+        if (hour === null) return stay('Cancelled.');
+        notBefore = nextLocalHour(Date.now(), config.timeZone, Math.round(hour));
+        const s = await getSettings(app.ctx);
+        if (inQuietHours(Math.round(hour), s.quietStart, s.quietEnd)) quiet = ` That is inside your quiet hours (${s.quietStart}:00 to ${s.quietEnd}:00), so they wait until those end.`;
+      }
       const fresh = await listProducts(app.ctx, { status: 'new' });
       const ok = fresh.filter((p) => (p.cost !== null && !p.needsReview) || p.manualPrice !== null).slice(0, 20);
-      const r = await approveItems(app.ctx, ok.map((p) => p.id));
+      const r = await approveItems(app.ctx, ok.map((p) => p.id), { notBefore });
       app.notice = r.noTargets
         ? `✅ Approved ${r.approved}. Choose where to post (Posting → Groups to post to), then Queue approved items.`
-        : `✅ Approved ${r.approved} and queued ${r.queuedItems}. They’ll go out gradually.`;
+        : notBefore
+          ? `🕒 Approved ${r.approved} and queued ${r.queuedItems}. They start going out ${whenText(notBefore, Date.now(), config.timeZone)}, gradually.${quiet}`
+          : `✅ Approved ${r.approved} and queued ${r.queuedItems}. They’ll go out gradually.`;
       return back();
     },
   },

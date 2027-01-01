@@ -91,6 +91,7 @@ export async function answerInquiry(ctx, q, deps) {
     let focus = q.productId ? (all.find((p) => p.id === q.productId) ?? null) : null;
     let candidates = [];
     let topScore = 0;
+    let focusFresh = focus !== null; // false when the item is only remembered from earlier in the chat
     if (!focus && text) {
         const hits = searchProducts(text, all.map((p) => ({ id: p.id, text: p.rawCaption, createdAt: p.createdAt })));
         topScore = hits[0]?.score ?? 0;
@@ -98,9 +99,12 @@ export async function answerInquiry(ctx, q, deps) {
         if (hits.length === 1 || (hits.length > 1 && hits[0].score - hits[1].score >= 0.25)) {
             focus = candidates[0];
             candidates = [];
+            focusFresh = true;
         }
-        else if (hits.length === 0 && mem.productId)
-            focus = all.find((p) => p.id === mem.productId) ?? null; // "and the blue one?"
+        else if (hits.length === 0 && mem.productId) {
+            focus = all.find((p) => p.id === mem.productId) ?? null;
+            focusFresh = false;
+        } // "and the blue one?"
     }
     const shown = focus ? [focus] : candidates;
     // The owner's own number is also their personal number: don't start a conversation with someone who isn't asking about the shop.
@@ -112,7 +116,7 @@ export async function answerInquiry(ctx, q, deps) {
     const facts = [];
     const prices = [];
     for (const p of shown) {
-        const r = renderProduct(p, settings, vendors.find((v) => v.chatId === p.vendorChatId) ?? null);
+        const r = renderProduct(p, settings, vendors.find((v) => v.chatId === p.vendorChatId) ?? null, { template: false }); // facts for the assistant, not your marketing lines
         if (r.price !== null)
             prices.push(r.price);
         facts.push({ title: titleOf(r.caption), caption: r.caption, price: r.price !== null ? formatMoney(r.price, settings.currencySymbol) : null, soldOut: p.status === 'soldout' });
@@ -150,7 +154,7 @@ export async function answerInquiry(ctx, q, deps) {
         if (!deps.test) {
             const turn = await orderTurn(ctx, q, {
                 text,
-                item: focus ? { productId: focus.id, title: itemTitle, unitPrice: facts[0]?.price !== null && prices.length ? prices[0] : null, stock: focus.stock ?? null, soldOut: focus.status === 'soldout' } : null,
+                item: focus ? { productId: focus.id, title: itemTitle, unitPrice: facts[0]?.price !== null && prices.length ? prices[0] : null, stock: focus.stock ?? null, soldOut: focus.status === 'soldout', fresh: focusFresh } : null,
                 startsOrder, settings, now,
             });
             nudge = turn.nudge;

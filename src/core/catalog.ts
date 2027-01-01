@@ -35,6 +35,8 @@ export interface Product {
   postError?: string | null;
   /** Units in stock when the reseller tracks it (null/undefined = not tracked). Orders reserve from it. */
   stock?: number | null;
+  /** Approved by the vendor's auto-approve switch rather than by the reseller (shown in the daily summary). */
+  autoApproved?: boolean;
   /** True when the item is "sold out" because stock reached 0 (so more stock puts it back on sale). */
   stockSoldOut?: boolean;
 }
