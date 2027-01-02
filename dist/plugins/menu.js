@@ -2,6 +2,7 @@ import { approveItems } from '../core/approve.js';
 import { getLogo, removeLogo, saveLogo } from '../core/branding.js';
 import { config } from '../config.js';
 import { countByStatus, getProduct, listProducts, saveProduct } from '../core/catalog.js';
+import { deleteStoredMedia } from '../core/mediaStore.js';
 import { queueSummary } from '../core/publisher.js';
 import { definePlugin } from '../core/plugin.js';
 import { renderProduct } from '../core/render.js';
@@ -167,6 +168,7 @@ const screens = {
                 case 'ignore':
                     p.status = 'ignored';
                     await saveProduct(app.ctx, p);
+                    await deleteStoredMedia(app.ctx, p.id);
                     app.notice = '🚫 Ignored.';
                     return back();
                 case 'price': {

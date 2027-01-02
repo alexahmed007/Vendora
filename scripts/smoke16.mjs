@@ -278,6 +278,8 @@ const grp = (chatId, caption, sha) => ({ chatId, sender: '2349011111111', items:
   try {
     await addVendor(ctx, VG1, 'Shoe Plug'); await addVendor(ctx, VG2, 'Lagos Wholesale');
     const a = await processGroup(ctx, grp(VG1, 'Kettle ₦9,500', 'd1'), { download: async (d) => files[d.sha] });
+    const { loadStoredMedia } = await import('../dist/core/mediaStore.js');
+    const saved = await loadStoredMedia(ctx, a.productId, 1); assert.ok(saved[0] && saved[0].equals(PHOTO_B), 'the vendor photo is saved in the database when the item arrives');
     const b = await processGroup(ctx, grp(VG2, 'Kettle ₦9,000', 'd2'), { download: async (d) => files[d.sha] });
     await processGroup(ctx, grp(VG2, 'Blender ₦14,000', 'd3'), { download: async (d) => files[d.sha] });
     assert.equal(b.duplicateOf, a.productId);

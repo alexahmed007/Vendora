@@ -7,6 +7,7 @@ import { buildStatusAudience } from './audience.js';
 import { logoBuffer } from './branding.js';
 import { getProduct, listProducts, saveProduct } from './catalog.js';
 import { addJobs, countSent, getMeta, jobsForProduct, listJobs, patchMeta, recordSent, saveJob, sentOn, } from './queue.js';
+import { deleteStoredMedia, loadStoredMedia } from './mediaStore.js';
 import { renderProduct } from './render.js';
 import { classifySendError } from './sender.js';
 import { getSettings } from './settings.js';
@@ -66,20 +67,24 @@ export async function refreshProductStatus(ctx, productId) {
     const jobs = await jobsForProduct(ctx, productId);
     if (jobs.length === 0)
         return;
-    const failed = jobs.find((j) => j.state === 'failed');
+    // A job taken out of the queue after an error keeps its reason here for the owner.
+    const problem = jobs.find((j) => j.state === 'failed') ?? jobs.find((j) => j.state === 'skipped' && j.error);
     if (jobs.some((j) => j.state === 'pending' || j.state === 'sending')) {
         p.status = 'queued';
     }
     else if (jobs.some((j) => j.state === 'done')) {
         p.status = 'posted';
         p.postedAt = p.postedAt ?? Date.now();
-        p.postError = failed?.error ?? null; // partly posted: keep the reason visible
+        p.postError = problem?.error ?? null; // partly posted: keep the reason visible
     }
     else {
-        p.status = 'approved'; // nothing went out; the owner can retry
-        p.postError = failed?.error ?? 'Nothing was sent.';
+        p.status = 'approved'; // nothing went out; the owner can approve it again
+        p.postError = problem?.error ?? 'Nothing was sent.';
     }
     await saveProduct(ctx, p);
+    // Every target is finished and at least one went out: the saved photos are no longer needed.
+    if (p.status === 'posted')
+        await deleteStoredMedia(ctx, productId);
 }
 // ── sending ─────────────────────────────────────────────────────────────────
 /**
@@ -135,7 +140,8 @@ export async function runOnce(ctx, deps) {
     const caption = renderProduct(product, settings, await getVendor(ctx, product.vendorChatId)).caption;
     // The reseller's logo goes on photos only, and only when the watermark is switched on and a logo is saved.
     const logo = settings.watermarkEnabled && product.media.some((m) => m.type === 'image') ? await logoBuffer(ctx).catch(() => null) : null;
-    const payload = { media: product.media, caption, ...(logo ? { watermark: { logo } } : {}) };
+    const stored = await loadStoredMedia(ctx, product.id, product.media.length);
+    const payload = { media: product.media, stored, caption, ...(logo ? { watermark: { logo } } : {}) };
     const toJid = job.target.type === 'group' ? job.target.jid : 'status@broadcast';
     job.state = 'sending';
     job.attempts++;
@@ -164,7 +170,9 @@ export async function runOnce(ctx, deps) {
         if (partial.length)
             await recordSent(ctx, product.id, toJid, partial);
         const where = job.target.type === 'group' ? `“${job.target.name}”` : 'your status';
-        let state = 'failed';
+        // A job that cannot go out leaves the queue ("skipped"): a dead photo link, a refused group, or
+        // a temporary error after 3 tries. Only "pending" stays in the queue to try again.
+        let state = 'skipped';
         let consecutive = meta.consecutiveFailures;
         let pausedUntil = meta.pausedUntil;
         if (e.kind === 'ratelimit') {
@@ -181,17 +189,23 @@ export async function runOnce(ctx, deps) {
                 state = 'pending';
                 job.notBefore = now + RETRY_DELAYS_MS[job.attempts - 1];
             }
+            else {
+                // Out of tries: take it out of the queue instead of leaving a dead job behind.
+                await notify(ctx, `retired:${e.message}`, `⚠️ Couldn't post ${nameOf(product)} to ${where} after ${job.attempts} tries (${e.message}). I removed it from the queue.`);
+            }
             if (consecutive >= 3) {
                 pausedUntil = now + 60 * 60_000;
                 await notify(ctx, 'failures', `⚠️ Posting failed 3 times in a row (${e.message}). I've paused posting for an hour. Check your connection, then .menu → Posting.`);
             }
         }
         else {
-            await notify(ctx, `perm:${e.message}`, `⚠️ Couldn't post ${nameOf(product)} to ${where}: ${e.message}. Open .menu → Posting to retry or fix it.`);
+            // Permanent: the photo/video is gone from WhatsApp, the group refused the post, or the media is
+            // too large. Retrying cannot help, so the job leaves the queue at once.
+            await notify(ctx, `perm:${e.message}`, `⚠️ Couldn't post ${nameOf(product)} to ${where}: ${e.message}. I removed it from the queue.`);
         }
         job.state = state;
         job.error = e.message;
-        if (state === 'failed')
+        if (state === 'skipped')
             job.finishedAt = now;
         await saveJob(ctx, job);
         await patchMeta(ctx, { nextSendAt: now + nextGapMs(settings.gapMinSec, settings.gapMaxSec, rand), consecutiveFailures: consecutive, pausedUntil });

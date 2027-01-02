@@ -49,14 +49,16 @@ an active plan adds the days on top of its current end date.
 4. A re-posted photo (same WhatsApp file hash) updates the existing item instead of duplicating it; a quoted "sold out" marks it sold out.
 5. `.menu` -> Items shows "vendor price -> your price" and exactly what customers will see: vendor phone numbers, links, handles and
    promo lines removed, every price replaced by yours, your contact line added. Rendered from your CURRENT settings.
-Photos are never stored: only descriptors, to download when you approve. Items older than 30 days are pruned.
+Photos are saved in the bot's database when an item arrives (photos only, up to `STORED_MEDIA_MB` per item, default 6 MB), so posting does not depend on WhatsApp's link. Videos are not saved and still use the WhatsApp link. A saved copy is deleted as soon as the item is posted (or ignored, or pruned). Items older than 30 days are pruned.
 
 ## Posting (stage 4)
 Approve an item (`.menu` -> Items) and it is queued for every group set under Posting -> Groups to post to (or `.target add`), and for your status if Posting -> Status is on.
 - One post at a time per account, a random 45-120s gap after each, a daily limit (default 40; new accounts start at 10/day and grow by 10/day),
   quiet hours (default 23:00-06:00, Africa/Lagos), and a kill switch (`.post stop`, or Posting -> Pause).
-- Photos are downloaded from WhatsApp only at posting time, one at a time across all accounts (flat memory), up to 6 per item, caption on the first.
-- Retries with back-off; 3 failures in a row pause posting for an hour; a WhatsApp rate-limit pauses it for 2 hours and warns you.
+- Photos are posted from the saved copy first (one photo at a time across all accounts, flat memory), up to 6 per item, caption on the first. A video, or a photo that was too big to save, is downloaded from WhatsApp at posting time as before.
+- A temporary error is tried again, up to 3 tries in all (after 2 and 10 minutes). If the third try fails, the job leaves the queue and you are told.
+- A photo/video that is no longer on WhatsApp (the link expired, or the vendor deleted the post), a group that refuses the post, or a file that is too large cannot be fixed by retrying: that job leaves the queue at once, you are told, and the item goes back to Approved with the reason on it.
+- 3 temporary failures in a row pause posting for an hour; a WhatsApp rate-limit pauses it for 2 hours and warns you.
 - A crash mid-send never causes a silent double post: the job is marked failed for you to check, then Retry.
 - Items that sell out (or whose group was removed) after approval are skipped. Every sent message id is remembered so customer replies can be tied to the product (stage 5).
 - Status audience = people who messaged you, contacts WhatsApp announces, and members of your posting groups (WhatsApp gives linked devices no address book). Treat status posting as experimental: try one item and confirm it shows.
@@ -99,7 +101,7 @@ Image work uses **sharp** (a native image library). It is a real dependency, pin
   - The **same vendor** posts the same picture again, re-compressed or re-uploaded (different WhatsApp file hash): it is a re-post of the existing item (price history and `reposts` updated), not a second item.
   - A **different vendor** posts the same picture: the new item is created normally but flagged as a **possible duplicate** — marked ⚠️ in New items, the item screen names the vendor whose item it looks like, and auto-approve never queues it. You decide: approve it or ignore it.
   - A picture that is clearly different is untouched; if the photo cannot be downloaded or decoded, the item is created without a fingerprint, as before.
-  - Cost of the check: the first photo of each new vendor post is downloaded once at intake (behind the same one-image-at-a-time gate as posting) to read its fingerprint; photo bytes are still not stored.
+  - Cost of the check: the first photo of each new vendor post is downloaded once at intake (behind the same one-image-at-a-time gate as posting) to read its fingerprint; that same photo is saved to the database for posting (see Posting).
 
 ## Web dashboard and external monitoring (stage 9, part 2)
 - **Web dashboard** at `/dashboard`, served by the bot itself on the same port. No outside scripts, no extra dependency. Send `.web` in your own chat with the bot: it replies with a one-time code (`XXXX-XXXX`, 10 minutes, any case, works once). Typing the code on the page gives a login for 12 hours. Codes and login tokens are stored hashed (SHA-256).

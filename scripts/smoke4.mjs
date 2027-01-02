@@ -208,10 +208,40 @@ await assert.rejects; // (silence lint)
   assert.equal((await pub.runOnce(ctx3, deps({ now: () => t, sender: halfBad }))).kind, 'sent');
   t += 50_000; assert.equal((await pub.runOnce(ctx3, deps({ now: () => t, sender: halfBad }))).kind, 'failed');
   const after = await getProduct(ctx3, p3.id); assert.equal(after.status, 'posted'); assert.match(after.postError, /not allowed/);
-  assert.ok(notices.some((n) => /Couldn.t post/.test(n.text)));
-  assert.equal(await pub.retryFailed(ctx3), 1); assert.equal((await getProduct(ctx3, p3.id)).status, 'queued');
-  t += 50_000; assert.equal((await pub.runOnce(ctx3, deps({ now: () => t }))).kind, 'sent');
-  ok('permanent error: that target fails (owner told once), the item still counts as posted elsewhere, retry puts it back in the queue');
+  assert.ok(notices.some((n) => /Couldn.t post/.test(n.text) && /removed it from the queue/.test(n.text)));
+  const sum3 = await pub.queueSummary(ctx3, t); assert.equal(sum3.pending, 0); assert.equal(sum3.failed, 0);
+  assert.equal((await q.listJobs(ctx3, 'skipped')).length, 1); assert.equal(await pub.retryFailed(ctx3), 0);
+  ok('permanent error: that target leaves the queue at once (owner told), the item still counts as posted elsewhere, nothing left to retry');
+}
+
+{
+  // a dead photo link (vendor deleted the post, or WhatsApp let the link expire) leaves the queue at once
+  const ctx = mkCtx(); await addTarget(ctx, 'A@g.us', 'A'); const p = mkProduct(); await saveProduct(ctx, p); await pub.enqueueProduct(ctx, p.id);
+  notices.length = 0; let t = NOON;
+  const dead = { ...okSender, sendGroup: async () => { throw new PostError('the photo/video is no longer on WhatsApp (expired or deleted)', 'permanent'); } };
+  assert.equal((await pub.runOnce(ctx, deps({ now: () => t, sender: dead }))).kind, 'failed');
+  const [job] = await q.listJobs(ctx); assert.equal(job.state, 'skipped'); assert.equal(job.attempts, 1);
+  const sum = await pub.queueSummary(ctx, t); assert.equal(sum.pending, 0); assert.equal(sum.failed, 0);
+  assert.equal(await pub.retryFailed(ctx), 0);
+  const prod = await getProduct(ctx, p.id); assert.equal(prod.status, 'approved'); assert.match(prod.postError, /no longer on WhatsApp/);
+  assert.ok(notices.some((n) => /removed it from the queue/.test(n.text)));
+  assert.equal((await q.getMeta(ctx)).consecutiveFailures, 0, 'a dead photo link does not pause posting for other items');
+  ok('dead media link: no retries, the job leaves the queue at once, owner told, item back to approved');
+}
+
+{
+  // a temporary error is tried 3 times in all; after the third failure the job leaves the queue too
+  const ctx = mkCtx(); await addTarget(ctx, 'A@g.us', 'A'); const p = mkProduct(); await saveProduct(ctx, p); await pub.enqueueProduct(ctx, p.id);
+  notices.length = 0; let t = NOON;
+  const down = { ...okSender, sendGroup: async () => { throw new PostError('Connection Closed', 'transient'); } };
+  let last;
+  for (let i = 0; i < 3; i++) { last = await pub.runOnce(ctx, deps({ now: () => t, sender: down })); t += 31 * 60_000; }
+  assert.equal(last.kind, 'failed');
+  const [job] = await q.listJobs(ctx); assert.equal(job.state, 'skipped'); assert.equal(job.attempts, 3);
+  const sum = await pub.queueSummary(ctx, t); assert.equal(sum.pending, 0); assert.equal(sum.failed, 0);
+  assert.equal(await pub.retryFailed(ctx), 0);
+  const prod = await getProduct(ctx, p.id); assert.equal(prod.status, 'approved'); assert.match(prod.postError, /Connection Closed/);
+  ok('temporary error: 3 tries in all, then the job leaves the queue; the item stays approved with the reason');
 }
 
 {
@@ -307,6 +337,28 @@ for (let i = 0; i < 8; i++) { await pub.runOnce(resCtx, deps({ now: () => t2 }))
 assert.equal(sendLog.length, 4); assert.equal((await listProducts(resCtx, { status: 'posted' })).length, 2);
 assert.equal(sendLog.filter((x) => x[0] === 'status').length, 2);
 ok('the queue created from the dashboard drains: 4 posts (2 groups + 2 status), both items become "posted"');
+
+{
+  // saved photos: posting uses the copy saved in the database (no WhatsApp download) and deletes it when the item is posted
+  const { storeMedia, loadStoredMedia } = await import('../dist/core/mediaStore.js');
+  const ctx = mkCtx(); await addTarget(ctx, 'A@g.us', 'A'); await addTarget(ctx, 'B@g.us', 'B');
+  const p = mkProduct({ media: [img('s0'), img('s1')] }); await saveProduct(ctx, p);
+  assert.equal(await storeMedia(ctx, p.id, p.media, { download: async (d) => Buffer.from(`photo-${d.sha}`) }), 2);
+  const before = await loadStoredMedia(ctx, p.id, 2);
+  assert.equal(before[0].toString(), 'photo-s0'); assert.equal(before[1].toString(), 'photo-s1');
+  await pub.enqueueProduct(ctx, p.id);
+  let t = NOON;
+  const noDownload = makeSender({ download: async () => { throw new Error('must not download from WhatsApp'); }, sleep: async () => {} });
+  assert.equal((await pub.runOnce(ctx, deps({ now: () => t, sender: noDownload }))).kind, 'sent');
+  const sent = ctx.trySock().sent;
+  assert.equal(sent.length, 2); assert.equal(sent[0].jid, 'A@g.us');
+  assert.equal(sent[0].content.image.toString(), 'photo-s0'); assert.equal(sent[1].content.image.toString(), 'photo-s1');
+  assert.ok((await loadStoredMedia(ctx, p.id, 2))[0], 'the copy stays while another target is still waiting');
+  t += 50_000; assert.equal((await pub.runOnce(ctx, deps({ now: () => t, sender: noDownload }))).kind, 'sent');
+  assert.equal(ctx.trySock().sent.at(-1).jid, 'B@g.us');
+  assert.deepEqual(await loadStoredMedia(ctx, p.id, 2), [null, null], 'the copy is deleted once the item is posted everywhere');
+  ok('saved photos: the poster sends the saved bytes (no WhatsApp download), keeps them while another target waits, deletes them once posted');
+}
 
 console.log(`\n${passed} stage-4 checks passed`);
 process.exit(0);

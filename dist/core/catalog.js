@@ -1,4 +1,5 @@
 import { hammingDistance } from '../lib/perceptualHash.js';
+import { deleteStoredMedia } from './mediaStore.js';
 const catalog = (ctx) => ctx.store('catalog');
 const mediaIndex = (ctx) => ctx.store('media_index');
 const msgIndex = (ctx) => ctx.store('msg_index');
@@ -67,6 +68,7 @@ export async function pruneCatalog(ctx, maxAgeMs, maxItems) {
     const doomed = all.filter((p, i) => p.createdAt < cutoff || i >= maxItems);
     for (const p of doomed) {
         await catalog(ctx).del(p.id);
+        await deleteStoredMedia(ctx, p.id);
         await Promise.all([
             ...p.hashes.filter(Boolean).map((h) => mediaIndex(ctx).del(h)),
             ...p.sourceMessageIds.map((m) => msgIndex(ctx).del(m)),

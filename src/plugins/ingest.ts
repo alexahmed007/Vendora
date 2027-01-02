@@ -9,6 +9,7 @@ import { maybeAutoApprove } from '../core/autoApprove.js';
 import type { IncomingMessage } from '../core/message.js';
 import { definePlugin } from '../core/plugin.js';
 import { downloadMedia, throughMediaGate } from '../core/mediaDownload.js';
+import { storeMedia } from '../core/mediaStore.js';
 import type { TenantContext } from '../core/tenantContext.js';
 import type { MediaDescriptor } from '../lib/mediaInfo.js';
 import type { PriceMatch } from '../lib/priceParser.js';
@@ -49,10 +50,17 @@ async function applyRepost(
   primary: ReturnType<typeof pickPrimary>,
   messageIds: string[],
   newHashes: string[],
+  media: MediaDescriptor[],
+  download?: (d: MediaDescriptor) => Promise<Buffer>,
 ): Promise<{ priceChanged: boolean }> {
   existing.reposts++;
   existing.sourceMessageIds.push(...messageIds);
   existing.hashes = [...new Set([...existing.hashes, ...newHashes.filter(Boolean)])];
+  // A re-post carries a fresh upload: use its media details and save its photos, so the item can be posted again later.
+  if (media.length > 0) {
+    existing.media = media;
+    await storeMedia(ctx, existing.id, media, { download }).catch((e) => logLine('warn', 'media.store', `photos of ${existing.id} not saved: ${(e as Error).message}`, { tenant: ctx.id, productId: existing.id, error: (e as Error).message }));
+  }
   let priceChanged = false;
   if (primary && primary.value !== existing.cost) {
     priceChanged = existing.cost !== null;
@@ -97,7 +105,7 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup, deps: { dow
   const dupId = await findByHashes(ctx, hashes);
   const existing = dupId ? await getProduct(ctx, dupId) : null;
   if (existing) {
-    const { priceChanged } = await applyRepost(ctx, existing, g.caption, parsed, primary, messageIds, hashes);
+    const { priceChanged } = await applyRepost(ctx, existing, g.caption, parsed, primary, messageIds, hashes, g.media, deps.download);
     return { kind: 'repost', productId: existing.id, priceChanged };
   }
 
@@ -106,10 +114,13 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup, deps: { dow
   let phash: string | undefined;
   let duplicateOf: string | undefined;
   const firstImage = g.media.find((m) => m.type === 'image');
+  const firstIndex = firstImage ? g.media.indexOf(firstImage) : -1;
+  let firstBytes: Buffer | undefined;
   if (firstImage) {
     try {
       const download = deps.download ?? downloadMedia;
-      phash = await throughMediaGate(async () => dhash(await download(firstImage)));
+      firstBytes = await throughMediaGate(() => download(firstImage));
+      phash = await dhash(firstBytes);
     } catch (e) {
       logLine('warn', 'ingest.fingerprint', `photo fingerprint skipped: ${(e as Error).message}`, { tenant: ctx.id, error: (e as Error).message });
     }
@@ -119,7 +130,7 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup, deps: { dow
     const other = similar ? await getProduct(ctx, similar.id) : null;
     if (other && other.vendorChatId === g.chatId) {
       other.phash ??= phash;
-      const { priceChanged } = await applyRepost(ctx, other, g.caption, parsed, primary, messageIds, hashes);
+      const { priceChanged } = await applyRepost(ctx, other, g.caption, parsed, primary, messageIds, hashes, g.media, deps.download);
       return { kind: 'repost', productId: other.id, priceChanged };
     }
     if (other) duplicateOf = other.id;
@@ -149,6 +160,11 @@ export async function processGroup(ctx: TenantContext, g: ItemGroup, deps: { dow
   };
   await saveProduct(ctx, product);
   await indexProduct(ctx, product);
+  // Save the photos now, while the vendor's upload is fresh; posting can then use these bytes after the WhatsApp link dies.
+  await storeMedia(ctx, product.id, g.media, {
+    download: deps.download,
+    ...(firstBytes && firstIndex >= 0 ? { first: { index: firstIndex, bytes: firstBytes } } : {}),
+  }).catch((e) => logLine('warn', 'media.store', `photos of ${product.id} not saved: ${(e as Error).message}`, { tenant: ctx.id, productId: product.id, error: (e as Error).message }));
   count('items_created');
   if (duplicateOf) {
     count('items_duplicate');

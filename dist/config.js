@@ -11,7 +11,7 @@ const num = (value, fallback) => {
  */
 export const config = {
     port: num(process.env.PORT, 8000),
-    prefix: process.env.PREFIX || '&',
+    prefix: process.env.PREFIX || '.',
     timeZone: process.env.TIMEZONE || 'Africa/Lagos',
     logLevel: process.env.LOG_LEVEL || 'silent',
     /** 'text' keeps the plain `[tag] message` lines; 'json' writes one JSON object per line (LOG_FORMAT=json). */
@@ -35,6 +35,8 @@ export const config = {
     maxMediaPerPost: num(process.env.MAX_MEDIA_PER_POST, 6),
     maxImageBytes: num(process.env.MAX_IMAGE_MB, 10) * 1024 * 1024,
     maxVideoBytes: num(process.env.MAX_VIDEO_MB, 25) * 1024 * 1024,
+    /** Total photo bytes kept per item in the database (photos only). Bigger photos fall back to the WhatsApp link. */
+    storedMediaMaxBytes: num(process.env.STORED_MEDIA_MB, 6) * 1024 * 1024,
     statusAudienceMax: num(process.env.STATUS_AUDIENCE_MAX, 800),
     // AI customer care
     aiMaxConcurrent: num(process.env.AI_MAX_CONCURRENT, 2),

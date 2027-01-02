@@ -123,3 +123,17 @@ IDs are stable references used by the other handover files.
 - **The vendor's name can never appear in a caption template** (`{vendor}` is rejected): resellers keep sources private.
 - **Multi-item orders**: only an item named in the current message can be added (a remembered focus must not add by accident). "no" leaves an item out; only "cancel" at the summary ends the order. Losing a nearly finished order because of a failed add is worse than asking the owner: after two bad answers the order returns to its summary.
 - **Status/DM intake is off by default and person-by-person**: only numbers the reseller adds are read; a vendor's DMs are consumed so the assistant cannot answer a vendor as a customer. Unverified on real WhatsApp, so it ships switched off.
+
+## M. Posting fix (2027-01-01, v0.8.1)
+- **User request:** a link that expired (or a vendor post that was deleted) should leave the queue by itself, and a post that fails 3 times should no longer be in the queue.
+- **A dead photo link is permanent, not temporary.** `Failed to fetch stream` (Baileys), 403/404/410 and "expired/deleted" mean the file is gone. Retrying the same dead link only fills the log and can pause posting for other items. Accepted trade-off: a network fault that also shows `Failed to fetch stream` is treated the same way (item goes back to Approved; approving it again retries).
+- **Terminal jobs are `skipped`, not deleted.** Skipped jobs do not count in the queue (pending/failed) and are pruned after 3 days; the reason stays on the item (`postError`). `failed` is kept only for a crash-interrupted send (`recoverStale`), where the owner must check the group. Old `Retry failed` buttons still work for those.
+
+## N. Saved photos (2027-01-02, v0.9.0)
+- **User request:** the customer's posts fail because the WhatsApp media link dies; save the photo bytes in MongoDB, and delete them once the item is posted ("instantly or weekly" — both were offered).
+- **Chosen: MongoDB, the database the bot already uses.** No new account, key, bill or dependency; backups cover the photos. Render's disk is not available on the Free plan and local files disappear on deploy.
+- **Photos only, capped.** Videos (up to 25 MB) are not saved and still use the WhatsApp link. Per item, saved photo bytes are capped by `STORED_MEDIA_MB` (default 6 MB) so one record stays well under MongoDB's 16 MB document limit and Atlas Free (512 MB) lasts. Bigger photos fall back to the link.
+- **One record per item, base64.** `media_blobs` (key product id) works on every storage backend (Mongo, Postgres, MySQL, SQLite, JSON files) without adapter changes. Base64 costs about a third more space; that is the price for portability.
+- **Delete at the moment of posting, not on a timer.** The record is deleted when the item becomes `posted` (at least one target sent, no target still waiting), when the item is ignored, or when it is pruned from the catalog. There is no separate weekly sweep: a per-item delete keeps storage low and needs no listing of all records (a listing would load every photo into memory).
+- **A re-post refreshes the saved photos** from the new upload, so an item posted earlier can be posted again after its old link died.
+- **Trade-off:** the saved copy can be slightly older than the vendor's item; that is the point (the photo is the one the item arrived with).

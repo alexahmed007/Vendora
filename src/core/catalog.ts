@@ -2,6 +2,7 @@ import type { PriceMatch } from '../lib/priceParser.js';
 import type { MediaDescriptor } from '../lib/mediaInfo.js';
 import { hammingDistance } from '../lib/perceptualHash.js';
 import type { TenantContext } from './tenantContext.js';
+import { deleteStoredMedia } from './mediaStore.js';
 
 export type ProductStatus = 'new' | 'approved' | 'queued' | 'posted' | 'soldout' | 'ignored';
 
@@ -119,6 +120,7 @@ export async function pruneCatalog(ctx: TenantContext, maxAgeMs: number, maxItem
   const doomed = all.filter((p, i) => p.createdAt < cutoff || i >= maxItems);
   for (const p of doomed) {
     await catalog(ctx).del(p.id);
+    await deleteStoredMedia(ctx, p.id);
     await Promise.all([
       ...p.hashes.filter(Boolean).map((h) => mediaIndex(ctx).del(h)),
       ...p.sourceMessageIds.map((m) => msgIndex(ctx).del(m)),

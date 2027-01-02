@@ -22,9 +22,9 @@ export function makeSender(deps = {}) {
     const sleep = deps.sleep ?? realSleep;
     const rand = deps.rand ?? Math.random;
     const content = (d, bytes, mimetype, caption) => d.type === 'video' ? { video: bytes, mimetype, caption } : { image: bytes, mimetype, caption };
-    /** Bytes and mimetype to send for one media item: photos get the logo (when set); anything that fails to decode is sent as-is. */
-    const prepare = async (d, logo) => {
-        const bytes = await download(d);
+    /** Bytes and mimetype to send for one media item: saved copy first, else WhatsApp; photos get the logo (when set); anything that fails to decode is sent as-is. */
+    const prepare = async (d, logo, stored) => {
+        const bytes = stored ?? await download(d);
         if (!logo || d.type !== 'image')
             return { bytes, mimetype: d.mimetype };
         try {
@@ -48,7 +48,7 @@ export function makeSender(deps = {}) {
                 for (let i = 0; i < media.length; i++) {
                     if (i > 0)
                         await sleep(2_000 + Math.round(rand() * 2_500)); // a person doesn't fire photos at the same instant
-                    const m = await prepare(media[i], payload.watermark?.logo);
+                    const m = await prepare(media[i], payload.watermark?.logo, payload.stored?.[i]);
                     const sent = await sock.sendMessage(jid, content(media[i], m.bytes, m.mimetype, i === 0 ? payload.caption || undefined : undefined));
                     if (sent?.key?.id)
                         ids.push(sent.key.id);
@@ -69,7 +69,7 @@ export function makeSender(deps = {}) {
             try {
                 const first = payload.media[0];
                 const message = first
-                    ? await (async () => { const m = await prepare(first, payload.watermark?.logo); return content(first, m.bytes, m.mimetype, cut(payload.caption, 600) || undefined); })()
+                    ? await (async () => { const m = await prepare(first, payload.watermark?.logo, payload.stored?.[0]); return content(first, m.bytes, m.mimetype, cut(payload.caption, 600) || undefined); })()
                     : { text: cut(payload.caption, 600), backgroundColor: '#128C7E', font: 1 };
                 const sent = await sock.sendMessage('status@broadcast', message, { statusJidList: audience });
                 return sent?.key?.id ? [sent.key.id] : [];

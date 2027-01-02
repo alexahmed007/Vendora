@@ -35,9 +35,14 @@ async function downloadFromWhatsApp(d: MediaDescriptor): Promise<Buffer> {
     return Buffer.concat(chunks);
   } catch (err) {
     if (err instanceof PostError) throw err;
-    const msg = (err as Error).message ?? String(err);
-    // WhatsApp keeps media for a limited time; 404/410 means it has been deleted.
-    if (/\b(404|410)\b|expired|not found|gone/i.test(msg)) throw new PostError('the photo/video has expired on WhatsApp', 'permanent');
+    const e = err as { message?: string; output?: { statusCode?: number }; statusCode?: number; data?: number };
+    const msg = e.message ?? String(err);
+    const code = e.output?.statusCode ?? e.statusCode ?? e.data;
+    // WhatsApp keeps media for a limited time and the vendor may delete the post. 403/404/410 (or
+    // "Failed to fetch stream", which Baileys throws for them) means the file is gone for good:
+    // retrying cannot help, so the job must leave the queue.
+    const gone = code === 403 || code === 404 || code === 410 || /Failed to fetch stream|\b(403|404|410)\b|expired|not found|gone|deleted/i.test(msg);
+    if (gone) throw new PostError('the photo/video is no longer on WhatsApp (expired or deleted)', 'permanent');
     throw new PostError(`download failed: ${msg}`, 'transient');
   }
 }
